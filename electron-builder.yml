@@ -1,0 +1,20 @@
+appId: dev.jiotv.desktop.drm-poc
+productName: JioTV DRM Feasibility POC
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - renderer/**
+  - package.json
+extraResources:
+  - from: build/jiotv_go
+    to: jiotv_go
+asar: false
+mac:
+  target:
+    - dir
+  category: public.app-category.video
+  identity: null
+  hardenedRuntime: false
+electronDist: node_modules/electron/dist

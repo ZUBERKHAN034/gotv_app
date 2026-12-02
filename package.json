@@ -1,0 +1,19 @@
+{
+  "name": "jiotv-desktop-drm-poc",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/electron/main.js",
+  "description": "Minimal Castlabs ECS and JioTV Go DRM feasibility shell",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "pnpm build && electron ./dist/electron/main.js",
+    "fetch:jiotv-go": "node scripts/fetch-jiotv-go.mjs",
+    "package:dir": "pnpm fetch:jiotv-go && pnpm build && electron-builder --dir"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",
+    "electron-builder": "26.0.12",
+    "typescript": "5.9.3"
+  }
+}
