@@ -43,6 +43,20 @@ export class JioTVGoService {
     return { ...this.status };
   }
 
+  async checkHealth(): Promise<boolean> {
+    const healthy = await this.serviceResponds();
+    if (healthy) {
+      this.status = { running: true, ownership: this.child ? 'app' : 'external', error: null };
+    } else if (this.status.running) {
+      this.status = {
+        running: false,
+        ownership: this.child ? 'app' : 'stopped',
+        error: this.child ? 'The app-managed JioTV Go service is not responding.' : 'The external JioTV Go service is no longer responding.',
+      };
+    }
+    return healthy;
+  }
+
   private async resolveExecutable(): Promise<string | null> {
     const executableName = process.platform === 'win32' ? 'jiotv_go.exe' : 'jiotv_go';
     const candidates = [

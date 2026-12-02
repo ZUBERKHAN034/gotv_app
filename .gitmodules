@@ -1,0 +1,3 @@
+[submodule "vendor/vistaar"]
+	path = vendor/vistaar
+	url = https://github.com/fortysev-en/vistaar.git

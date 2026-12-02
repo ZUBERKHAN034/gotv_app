@@ -1,19 +1,27 @@
 {
-  "name": "jiotv-desktop-drm-poc",
+  "name": "vistaar-tv-desktop",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@12.25.1",
   "main": "dist/electron/main.js",
-  "description": "Minimal Castlabs ECS and JioTV Go DRM feasibility shell",
+  "description": "Vistaar TV desktop app powered by Castlabs ECS and local JioTV Go",
+  "author": "Vistaar TV Desktop Contributors",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start": "pnpm build && electron ./dist/electron/main.js",
+    "build:renderer": "node scripts/prepare-vistaar.mjs && node scripts/build-renderer.mjs",
+    "typecheck:renderer": "node scripts/prepare-vistaar.mjs && tsc -p tsconfig.renderer.json",
+    "build:app": "pnpm build:renderer && tsc -p tsconfig.renderer.json && pnpm build",
+    "install:ecs-runtime": "node scripts/install-ecs-runtime.mjs",
+    "start": "pnpm install:ecs-runtime && pnpm fetch:jiotv-go && pnpm build:app && electron ./dist/electron/main.js",
     "fetch:jiotv-go": "node scripts/fetch-jiotv-go.mjs",
-    "package:dir": "pnpm fetch:jiotv-go && pnpm build && electron-builder --dir"
+    "package:dir": "pnpm install:ecs-runtime && pnpm fetch:jiotv-go && pnpm build:app && electron-builder --dir"
   },
   "devDependencies": {
     "@types/node": "22.19.1",
     "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",
     "electron-builder": "26.0.12",
+    "esbuild": "0.24.0",
+    "hls.js": "1.5.17",
     "typescript": "5.9.3"
   }
 }

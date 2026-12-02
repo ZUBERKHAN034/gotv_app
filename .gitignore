@@ -1,7 +1,11 @@
 node_modules/
 dist/
+renderer/
 release/
+release-vistaar/
+release-vistaar-final/
 build/jiotv_go/
+vendor/vistaar/.DS_Store
 .cache/
 *.log
 .DS_Store

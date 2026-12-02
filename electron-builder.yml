@@ -1,17 +1,21 @@
-appId: dev.jiotv.desktop.drm-poc
-productName: JioTV DRM Feasibility POC
+appId: dev.fortyseven.vistaar-tv
+productName: Vistaar TV
 directories:
-  output: release
+  output: release-vistaar-final
   buildResources: build
 files:
   - dist/**
-  - renderer/**
+  - renderer/app.js
+  - renderer/index.html
+  - renderer/theme.css
+  - renderer/desktop.css
   - package.json
 extraResources:
   - from: build/jiotv_go
     to: jiotv_go
 asar: false
 mac:
+  icon: build/vistaar-icon.png
   target:
     - dir
   category: public.app-category.video

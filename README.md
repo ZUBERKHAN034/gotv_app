@@ -1,44 +1,61 @@
-# JioTV DRM Feasibility POC
+# Vistaar TV Desktop
 
-Minimal Electron for Content Security (ECS) diagnostic shell for loading the existing JioTV Go web UI in an embedded Chromium window. This is not a full JioTV client.
+An Apple Silicon macOS desktop port of [Vistaar](https://github.com/fortysev-en/vistaar), built on the existing Castlabs Electron for Content Security (ECS) and local JioTV Go prototype. The app keeps Vistaar's TypeScript interface and uses JioTV Go for Jio sign-in, channel data, and protected playback.
+
+This is an experimental development build. A DRM playback success in the earlier ECS prototype does not mean that the Vistaar integration or this package has passed playback testing. See [the DRM test report](docs/DRM_TEST_RESULTS.md) and [desktop integration checklist](docs/VISTAAR_DESKTOP_ARCHITECTURE.md).
+
+## Runtime design
+
+- ECS is pinned to `45.2.1+wvcus`; do not replace it with stock Electron without a separately tested DRM migration.
+- `vendor/vistaar` is the clean upstream clone used as the source baseline. `scripts/prepare-vistaar.mjs` copies its `web/src` UI into the generated `renderer/` tree, then overlays narrow desktop adapters under `desktop/renderer-overrides/`.
+- Vistaar provides browsing, category/language filters, search, favorites, recent channels, preferences, guide UI, and free M3U playback.
+- Electron main starts and monitors the local JioTV Go executable. A fixed preload API exposes sanitized catalogue models, validated player routes, runtime diagnostics, and fullscreen only.
+- JioTV Go authentication stays in its local web interface. Jio channels play through JioTV Go's existing `/play/:channel_id` page inside the app window. Vistaar continues to play free M3U streams using its own player.
+- The JioTV Go EPG response contract is not yet verified for the bundled release; the adapted guide therefore has no Jio programme data at this stage.
 
 ## Requirements
 
-- macOS Apple Silicon
-- Node.js 22.12 or newer
-- pnpm
-- Network access during packaging to fetch the official, hash-verified JioTV Go prebuilt executable for the target OS and architecture
+- macOS on Apple Silicon for the validated ECS target.
+- Node.js 22 and pnpm.
+- The repository checkout must include the Vistaar source at `vendor/vistaar` (currently pinned to commit `29f7d6c27310f9f232edfdca2b22c3c5a84a4c3e`).
+- `pnpm start` and `pnpm package:dir` download the pinned official JioTV Go macOS ARM64 release and verify its SHA-256. The app can also use `JIOTV_GO_PATH`, an installed executable, or a pre-existing JioTV Go service on port `5001`.
 
-The app looks for an existing JioTV Go service at `http://127.0.0.1:5001/`. If none is running, it starts the matching prebuilt JioTV Go executable packaged inside the app with the documented foreground `serve` command and waits for the local web page. On app quit (including closing its last window), it stops only the service process it started. A service that was already running is reused and left running. Development builds can use an installed executable from `~/.jiotv_go/bin/jiotv_go`, Homebrew locations, `PATH`, or `JIOTV_GO_PATH`. Startup output is captured for local error reporting, and an unexpected service exit is surfaced to the user.
-
-## Install and run
-
-The official ECS package is referenced directly from Castlabs' GitHub release. pnpm 12's default exotic transitive dependency policy rejects an official ECS transitive dependency, so install/run commands need this explicit per-command override:
+## Development
 
 ```sh
-pnpm --config.block-exotic-subdeps=false install
-electron_config_cache="$PWD/.cache/electron" node node_modules/electron/install.js
-pnpm --config.block-exotic-subdeps=false build
-pnpm --config.block-exotic-subdeps=false start
-pnpm --config.block-exotic-subdeps=false package:dir
+pnpm install
+pnpm build:app
+pnpm start
 ```
 
-`package:dir` fetches and hash-verifies the official JioTV Go v3.22.0 binary for the current build OS/architecture, then places it in the app bundle and packages the app. For another target, set `JIOTV_GO_TARGET_PLATFORM` (`darwin`, `win32`, or `linux`) and `JIOTV_GO_TARGET_ARCH` (`arm64`, `x64`, `ia32`, or `arm` where available) to fetch its matching pinned asset, then package with electron-builder for that same target.
+`pnpm install` uses a `pnpm-workspace.yaml` supply-chain exception for the pinned Castlabs dependency graph, which includes a GitHub-hosted Electron node-gyp fork. The lockfile pins that source. The build policy approves only esbuild's install step and denies the unrelated Windows installer build script on this macOS-first project. The renderer is generated from the local Vistaar clone for each build; do not edit the generated `renderer/` directory.
 
-The first application launch calls Castlabs ECS `components.whenReady()` to provision/update Widevine through its official Component Updater. Allow the request to complete. The diagnostics panel is overlaid on the JioTV Go page; use its existing interface to sign in and select a channel. The panel shows EME/key-system/CDM status and media events. A successful EME or CDM initialization is not evidence that protected playback works.
+On first run, JioTV Go starts locally if no compatible service is already listening. Open **Settings → Account → Sign in to Jio** to use the embedded JioTV Go login page, then choose **Check connection and continue**. The app-managed service shuts down when the app exits; an already-running service is reused and left alone.
 
-## Scope and limitations
+## Apple Silicon package
 
-- ECS is pinned to `45.2.1+wvcus`, with the corresponding macOS arm64 release.
-- The app uses JioTV Go's existing web player and license flow. It does not build a channel catalogue, generate license requests, or log stream URLs or license payloads.
-- The package step fetches JioTV Go v3.22.0 for the target OS and architecture from the official GitHub release and verifies its SHA-256 digest. The executable is placed inside the app bundle, so removing the bundle removes that copy. Go is not required on the user's machine.
-- JioTV Go data for app-managed instances is isolated under Electron's app data directory. On packaged macOS builds, use **JioTV Desktop → Uninstall JioTV Desktop…** before removing the app; this stops the managed service and removes the app bundle, saved JioTV credentials, settings, cookies, and Widevine component cache. macOS does not run uninstall hooks when an app is simply dragged to Trash. Services that were already running before launch and their separately managed data are left untouched.
-- The JioTV Go GitHub repository reports no SPDX license assertion. `build/jiotv_go/NOTICE.txt` records the upstream asset and digest. Confirm redistribution rights with the upstream project before publishing or distributing the app.
-- External window navigation is denied. The embedded JioTV Go page must remain on `127.0.0.1:5001`.
-- `pnpm package:dir` creates a local macOS ARM64 `.app` directory build. CNBC TV18 Prime played in this package on the test Mac, including after app restart. No EVS production signature or Apple code signature/notarization was used; the official ECS development VMP signature was retained. This does not validate other Macs or public distribution.
-- Actual DRM playback is confirmed in both development ECS and the local packaged ECS app. See [docs/DRM_TEST_RESULTS.md](docs/DRM_TEST_RESULTS.md) for test evidence and remaining limits.
+```sh
+pnpm package:dir
+```
 
-## Documentation
+This fetches the official JioTV Go macOS ARM64 release, verifies the pinned SHA-256, builds the UI/main process, and creates a local `.app` directory package. It is not code-signed or notarized. Do not publish it as a production app until ECS/EVS VMP signing, Apple Developer ID signing, hardened runtime/library validation, notarization, clean install/upgrade, and packaged DRM playback have been validated.
 
-- [DRM feasibility research](docs/DRM_FEASIBILITY.md)
-- [Observed test results and remaining validation](docs/DRM_TEST_RESULTS.md)
+## Security and scope
+
+- Renderer Node integration is disabled; context isolation and Chromium sandboxing are enabled.
+- IPC methods are fixed and typed. Renderer code cannot start processes, read files, or request arbitrary local service URLs.
+- Jio account tokens, stream URLs, and DRM payloads are not returned to Vistaar UI or written to diagnostics.
+- No Widevine CDM is downloaded or copied by this app. ECS's authorized component updater remains responsible for its provisioned CDM.
+- The Jio Go binary is stored under Electron user data for app-managed credentials/configuration. Closing the app stops only the child process it started.
+- Do not interpret catalogue response success, EME exposure, MediaKeys creation, or a player iframe load as proof that a channel played. The port still needs actual decoded audio/video validation in the packaged Vistaar app.
+
+## Project documents
+
+- [DRM feasibility](docs/DRM_FEASIBILITY.md)
+- [DRM playback evidence](docs/DRM_TEST_RESULTS.md)
+- [Vistaar desktop architecture and checklist](docs/VISTAAR_DESKTOP_ARCHITECTURE.md)
+- [Windows/Linux porting notes](docs/PORTING_NOTES.md)
+
+## Upstream licenses
+
+Vistaar's web source is MIT licensed. JioTV Go currently identifies its source repository as CC BY 4.0; the release binary's redistribution terms and notices must be confirmed before publishing. This project does not include or redistribute a Widevine CDM.

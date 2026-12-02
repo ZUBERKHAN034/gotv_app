@@ -1,0 +1,4 @@
+blockExoticSubdeps: false
+allowBuilds:
+  esbuild: true
+  electron-winstaller: false

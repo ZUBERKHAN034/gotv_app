@@ -3,10 +3,13 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { DesktopChannel, DesktopRuntime } from '../shared/contracts';
 import { JioTVGoService } from './services/jiotv-go';
 
 const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
 app.setPath('userData', path.join(app.getPath('appData'), 'dev.jiotv.desktop.drm-poc'));
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
 const isLicensePath = (url: string): boolean => {
   const pathname = new URL(url).pathname;
   return /\/live\/key\//.test(pathname) || pathname === '/drm';
@@ -21,12 +24,24 @@ type CdmState = {
 
 let cdmState: CdmState = { ready: false, status: null, error: null };
 let isQuitting = false;
+let serviceRecoveryAttempted = false;
 const jioTVService = new JioTVGoService((message) => {
   mainWindow?.webContents.send('service-state', jioTVService.getStatus());
-  void import('electron').then(({ dialog }) => {
+  if (serviceRecoveryAttempted) {
     dialog.showErrorBox('JioTV Go stopped', message);
     app.quit();
-  });
+    return;
+  }
+  serviceRecoveryAttempted = true;
+  setTimeout(() => {
+    void jioTVService.start().then(() => {
+      mainWindow?.webContents.send('service-state', jioTVService.getStatus());
+    }).catch((error: unknown) => {
+      const detail = error instanceof Error ? error.message : message;
+      dialog.showErrorBox('JioTV Go could not restart', detail);
+      app.quit();
+    });
+  }, 750);
 });
 
 function safeStatus(): unknown {
@@ -62,13 +77,22 @@ function installNetworkDiagnostics(): void {
   });
 }
 
+function installSubframePolicy(): void {
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, callback) => {
+    if (details.resourceType !== 'subFrame') return callback({});
+    try { callback({ cancel: new URL(details.url).origin !== SERVICE_ORIGIN }); }
+    catch { callback({ cancel: true }); }
+  });
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    title: 'JioTV DRM Feasibility POC',
-    width: 1440,
-    height: 900,
-    minWidth: 900,
-    minHeight: 600,
+    title: 'Vistaar TV',
+    width: 1600,
+    height: 1000,
+    minWidth: 1100,
+    minHeight: 700,
+    backgroundColor: '#090b0f',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -79,10 +103,11 @@ function createWindow(): void {
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, target) => {
-    const url = new URL(target);
-    if (url.origin !== SERVICE_ORIGIN) event.preventDefault();
+    try {
+      if (fileURLToPath(target) !== path.join(app.getAppPath(), 'renderer', 'index.html')) event.preventDefault();
+    } catch { event.preventDefault(); }
   });
-  void mainWindow.loadURL(SERVICE_ORIGIN);
+  void mainWindow.loadFile(path.join(app.getAppPath(), 'renderer', 'index.html'));
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
@@ -104,8 +129,8 @@ async function uninstallPackagedApp(): Promise<void> {
     buttons: ['Cancel', 'Uninstall'],
     defaultId: 0,
     cancelId: 0,
-    title: 'Uninstall JioTV Desktop',
-    message: 'Remove JioTV Desktop and its local data?',
+    title: 'Uninstall Vistaar TV',
+    message: 'Remove Vistaar TV and its local data?',
     detail: 'This deletes the app bundle, JioTV Go saved credentials, settings, cookies, and the local Widevine component cache. It cannot be undone.',
   };
   const choice = mainWindow
@@ -136,34 +161,99 @@ async function uninstallPackagedApp(): Promise<void> {
 }
 
 function installApplicationMenu(): void {
-  if (process.platform !== 'darwin') return;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
-      label: app.name,
+      label: process.platform === 'darwin' ? app.name : 'Vistaar TV',
       submenu: [
         { role: 'about' },
-        { type: 'separator' },
-        { label: 'Uninstall JioTV Desktop…', enabled: app.isPackaged, click: () => { void uninstallPackagedApp(); } },
-        { type: 'separator' },
-        { role: 'quit' },
+        ...(process.platform === 'darwin' ? [
+          { type: 'separator' as const },
+          { label: 'Uninstall Vistaar TV…', enabled: app.isPackaged, click: () => { void uninstallPackagedApp(); } },
+          { type: 'separator' as const },
+        ] : []),
+        { role: 'quit' as const },
       ],
     },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [{ role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [
+      { role: 'reload' },
+      { type: 'separator' },
+      { label: 'Toggle Full Screen', accelerator: process.platform === 'darwin' ? 'Control+Command+F' : 'F11', role: 'togglefullscreen' },
+    ] },
   ]));
 }
 
-ipcMain.handle('poc:runtime', () => ({
+function runtimeInfo(): DesktopRuntime {
+  return {
   electron: process.versions.electron,
   chromium: process.versions.chrome,
-  os: process.platform,
-  arch: process.arch,
+  platform: process.platform,
+  architecture: process.arch,
   serviceOrigin: SERVICE_ORIGIN,
   service: jioTVService.getStatus(),
   cdm: cdmState,
-}));
+  };
+}
 
-ipcMain.handle('poc:toggle-fullscreen', () => {
+function channelRows(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== 'object') return [];
+  const record = value as Record<string, unknown>;
+  for (const key of ['channels', 'result', 'data']) {
+    if (Array.isArray(record[key])) return record[key] as unknown[];
+    if (record[key] && typeof record[key] === 'object') {
+      const nested = channelRows(record[key]);
+      if (nested.length) return nested;
+    }
+  }
+  return [];
+}
+
+function firstValue(record: Record<string, unknown>, keys: string[]): unknown {
+  for (const key of keys) if (record[key] !== undefined && record[key] !== null) return record[key];
+  return undefined;
+}
+
+function safeLogo(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  try {
+    const url = new URL(value, SERVICE_ORIGIN);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch { return ''; }
+}
+
+ipcMain.handle('desktop:runtime', runtimeInfo);
+ipcMain.handle('provider:channels', async (): Promise<DesktopChannel[]> => {
+  const response = await fetch(`${SERVICE_ORIGIN}/channels`, { signal: AbortSignal.timeout(12_000) });
+  if (!response.ok) throw new Error(`JioTV Go channel request failed (HTTP ${response.status})`);
+  const rows = channelRows(await response.json());
+  return rows.flatMap((value, index) => {
+    if (!value || typeof value !== 'object') return [];
+    const raw = value as Record<string, unknown>;
+    const id = firstValue(raw, ['channel_id', 'channelId', 'id']);
+    const name = firstValue(raw, ['channel_name', 'channelName', 'name']);
+    if (id === undefined || name === undefined || raw.isHidden === true || raw.hidden === true) return [];
+    const numericId = Number(id);
+    if (!Number.isSafeInteger(numericId) || numericId < 0) return [];
+    return [{
+      id: String(numericId),
+      name: String(name).slice(0, 120),
+      order: Number(firstValue(raw, ['channel_order', 'order'])) || index,
+      languageId: Number(firstValue(raw, ['channelLanguageId', 'language_id', 'lang_id'])) || 0,
+      genreId: Number(firstValue(raw, ['channelCategoryId', 'category_id', 'genre_id'])) || 0,
+      hd: Boolean(firstValue(raw, ['isHD', 'is_hd', 'hd'])),
+      logo: safeLogo(firstValue(raw, ['logoUrl', 'logo_url', 'logo'])),
+      premium: Boolean(firstValue(raw, ['is_premium', 'requiresSubscription', 'premium'])),
+    }];
+  });
+});
+ipcMain.handle('provider:player-url', (_event, channelId: unknown) => {
+  if (typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid channel identifier');
+  return `${SERVICE_ORIGIN}/play/${channelId}`;
+});
+ipcMain.handle('desktop:jio-login-url', () => SERVICE_ORIGIN);
+
+ipcMain.handle('desktop:toggle-fullscreen', () => {
   if (!mainWindow) return false;
   const next = !mainWindow.isFullScreen();
   mainWindow.setFullScreen(next);
@@ -171,6 +261,7 @@ ipcMain.handle('poc:toggle-fullscreen', () => {
 });
 
 app.whenReady().then(async () => {
+  if (!hasSingleInstanceLock) { app.quit(); return; }
   try {
     installApplicationMenu();
     await jioTVService.start();
@@ -198,13 +289,28 @@ app.whenReady().then(async () => {
       cdmState = { ready: false, status: safeStatus(), error: 'Timed out waiting for the CDM component updater' };
     }
     installNetworkDiagnostics();
+    installSubframePolicy();
     createWindow();
+    const healthPoll = setInterval(() => {
+      void jioTVService.checkHealth().then(() => {
+        mainWindow?.webContents.send('service-state', jioTVService.getStatus());
+      });
+    }, 5_000);
+    healthPoll.unref();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const dialog = await import('electron').then(({ dialog }) => dialog);
     dialog.showErrorBox('JioTV Go unavailable', message);
     app.quit();
   }
+});
+
+app.on('second-instance', () => {
+  const window = mainWindow;
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
 });
 
 app.on('window-all-closed', () => {

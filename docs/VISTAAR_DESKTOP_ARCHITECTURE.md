@@ -1,0 +1,65 @@
+# Vistaar TV Desktop — architecture and implementation checklist
+
+## Repository audit
+
+- **Upstream baseline:** `fortysev-en/vistaar` commit `29f7d6c27310f9f232edfdca2b22c3c5a84a4c3e`, cloned at `vendor/vistaar`.
+- **Web framework/build:** platform-neutral TypeScript and DOM (no React or Vite), bundled by esbuild into an IIFE. `webos/` and `tizen/` package the same web app; Android TV has a separate Kotlin/Media3 implementation in `app/`.
+- **Web application:** `web/src/main.ts` starts a small screen/navigation framework. `ui/` contains home, channel browser, guide, player, favorites, search, and settings. `catalog.ts`, `free.ts`, and `store.ts` hold catalogue state, M3U parsing, favorites/recents, and preferences. TV remote navigation is implemented in `nav/`.
+- **Current provider/player assumptions:** `api.ts` directly calls Jio login, catalogue, EPG, playback, and token-refresh APIs. `playback.ts` resolves Jio HLS directly and `Engine.load()` explicitly rejects DASH/DRM. The app's login screen performs OTP handling itself. `platform.ts` contains webOS Luna and Tizen branches.
+- **Reusable upstream work:** home and channel browsing, category/language filters, channel cards/logos, search, favorites, recents, guide grid, settings/layout preferences, free M3U channels, focus navigation, and most TV visual styling. These stay upstream-derived; desktop-specific code belongs in the integration layer.
+- **Required adaptations:** remove renderer-side Jio API/login/token handling; replace it with a typed JioTV Go provider client. Keep free M3U playback in Vistaar's existing HLS engine. Delegate Jio playback to JioTV Go's documented `/play/:channel_id` page so its existing DRM/player/license flow remains the sole Jio DRM implementation. Add desktop window/player controls and a JioTV Go sign-in surface.
+
+## Integration architecture
+
+Use the existing root Electron ECS project as the application/runtime and keep `electron` pinned to `github:castlabs/electron-releases#v45.2.1+wvcus`. Keep the upstream clone pristine at `vendor/vistaar`; copy its web sources into the desktop renderer during the build, then apply only narrowly scoped desktop integration patches there. The app must not switch to stock Electron.
+
+The desktop renderer remains framework-agnostic and uses upstream Vistaar DOM components. A typed `TVProvider` client owns catalogue, EPG, and playback selection. Its JioTV Go implementation calls a fixed, allowlisted preload API; the preload exposes no generic IPC, filesystem, process, or arbitrary-URL methods. Electron main makes loopback requests to the existing local service and returns sanitized channel/programme models. Playback URLs are built in main from a validated channel ID and returned as the documented local player route; no stream URL, license URL, credential, or DRM payload is surfaced to Vistaar code.
+
+The main window hosts the local Vistaar UI. Its player screen embeds the JioTV Go player route in the same window for Jio channels; Vistaar's existing video engine remains responsible for free M3U channels. Main-process navigation policy allows only the app UI and the loopback JioTV Go origin, including its player frame, and denies external navigation/popups. Main owns JioTV Go lifecycle, CDM readiness, menus, diagnostics, and fullscreen. Platform-dependent service execution, paths, settings, and window actions are behind main-process interfaces so future Windows/Linux implementations do not add platform checks to Vistaar UI.
+
+## Verified JioTV Go integration facts and open contract items
+
+- The prototype's actual process manager uses the bundled official executable with `--skip-update-check serve`, `JIOTV_PATH_PREFIX` under app user data, and verifies readiness by checking the JioTV Go home page at `http://127.0.0.1:5001/` (not an invented `/health`).
+- The existing DRM report records `/channels`, documented player routes `/play/:channel_id`, `/player/:channel_id`, and local license traffic. Public JioTV Go path docs confirm `/channels`, `/play/:channel_id`, `/live/:channel_id`, `/live/mpd/:channel_id`, and `/live/key/:channel_id`.
+- The existing app's known-working DRM path must remain the JioTV Go player route inside ECS. The Vistaar DASH/DRM Engine path must not be activated or replaced with a new license client.
+- The bundled JioTV Go v3.22.0 executable was started by the first packaged Vistaar app launch on this machine. Its live `/channels` response was HTTP 200 with 1,054 rows under `{ code, message, result }`. The first row confirmed `channel_id`, `channel_name`, `logoUrl`, `channelCategoryId`, `channelLanguageId`, `isHD`, and `requiresSubscription`; it was CNBC TV18 Prime (`143`). The response also contains `channel_url` and `key_url`, which the Electron IPC adapter deliberately omits. The provider mapping now uses the observed fields and subscription marker.
+- Before finalizing normalization, validate actual `/channels` JSON from the bundled v3.22.0 service and map only safe fields (ID, display name, logo, language, genre, HD, and subscription visibility). The EPG JSON route/shape and logged-in state are not asserted here until verified against this release. If the release does not expose a documented EPG endpoint, leave programme data empty and report that feature as unavailable rather than inventing a route.
+
+## Implementation checklist
+
+### Phase 1 — audit and integration foundation
+
+- [x] Clone and inspect Vistaar locally; record upstream baseline and inspect its web/player/data contracts.
+- [x] Read existing DRM feasibility and playback evidence; pin and preserve ECS.
+- [x] Record architecture, reusable surfaces, and risks in this document.
+- [x] Keep the upstream clone available while changes are compared against it.
+
+### Phase 2 — Vistaar renderer integration
+
+- [ ] Bring upstream-derived web source and styling into the app build without modifying `vendor/vistaar`.
+- [x] Implement typed provider contracts and a JioTV Go adapter using only verified, sanitized service data.
+- [ ] Route Jio playback through JioTV Go's existing local player; keep free M3U playback in Vistaar's player.
+- [ ] Adapt Jio sign-in, status, and service-unavailable states without renderer access to credentials or arbitrary IPC.
+- [ ] Preserve navigation, categories, search, favorites, recents, settings, and available EPG data.
+
+### Phase 3 — macOS desktop runtime
+
+- [x] Keep ECS/CDM startup and current service manager behavior; add app title/icon/menu and desktop shortcuts.
+- [x] Add loopback-only and trusted navigation rules that support the Jio Go playback frame.
+- [x] Keep diagnostics available without covering the normal Vistaar experience.
+- [ ] Keep platform interfaces neutral and place macOS-specific behavior under the desktop layer.
+
+### Phase 4 — verification and packaging
+
+- [x] Typecheck/build the integrated renderer and Electron app.
+- [ ] Verify JioTV Go catalog mapping, service failure UI, search/categories/favorites, and service recovery.
+- [ ] Verify free and DRM Jio playback in ECS, including channel switch, reload, restart, fullscreen, and audio/video evidence.
+- [x] Build and launch an Apple Silicon packaged app; DRM playback re-test remains outstanding.
+- [ ] Update the manual test report with only observed results; document Windows/Linux and signing constraints.
+
+## Risks and boundaries
+
+- Vistaar's upstream Jio client includes direct API headers, OTP handling, session tokens, and an independent playback resolver. Those must not be retained as the desktop's Jio provider because JioTV Go is the selected backend and owns its own authentication/DRM workflow.
+- JioTV Go's public web route is documented, but the route's behavior in an iframe and its catalogue/EPG response fields must be checked against the pinned v3.22.0 executable. Do not infer that a successful HTTP response means media playback.
+- The desktop build must preserve ECS `45.2.1+wvcus`, provisioned Widevine behavior, and the tested JioTV Go runtime. Cross-platform architecture does not mean Widevine or service behavior is already validated on Windows/Linux.
+- The upstream web source is MIT-licensed. JioTV Go's upstream repository states CC BY 4.0 in current documentation, while this workspace separately records redistribution concerns for the release asset; verify binary redistribution rights before publishing.
