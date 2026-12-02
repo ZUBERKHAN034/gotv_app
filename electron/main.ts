@@ -4,7 +4,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DesktopChannel, DesktopRuntime } from '../shared/contracts';
+import type { DesktopChannel, DesktopRuntime, PlayerMetrics } from '../shared/contracts';
 import { JioTVGoService } from './services/jiotv-go';
 
 const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
@@ -223,6 +223,31 @@ function safeLogo(value: unknown): string {
 }
 
 ipcMain.handle('desktop:runtime', runtimeInfo);
+ipcMain.on('player:metrics', (event, value: unknown) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  if (!event.senderFrame) return;
+  try {
+    if (new URL(event.senderFrame.url).origin !== SERVICE_ORIGIN) return;
+  } catch { return; }
+  if (!value || typeof value !== 'object') return;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.channelId !== 'string' || !/^\d{1,8}$/.test(raw.channelId)) return;
+  const states: PlayerMetrics['state'][] = ['loading', 'playing', 'paused', 'ended', 'error'];
+  if (!states.includes(raw.state as PlayerMetrics['state'])) return;
+  const safe: PlayerMetrics = {
+    channelId: raw.channelId,
+    state: raw.state as PlayerMetrics['state'],
+    readyState: Number.isInteger(raw.readyState) ? Math.max(0, Math.min(4, Number(raw.readyState))) : 0,
+    width: Number.isInteger(raw.width) ? Math.max(0, Math.min(16384, Number(raw.width))) : 0,
+    height: Number.isInteger(raw.height) ? Math.max(0, Math.min(16384, Number(raw.height))) : 0,
+    decodedFrames: Number.isFinite(raw.decodedFrames) ? Math.max(0, Number(raw.decodedFrames)) : null,
+    decodedAudioBytes: Number.isFinite(raw.decodedAudioBytes) ? Math.max(0, Number(raw.decodedAudioBytes)) : null,
+    muted: raw.muted === true,
+    volume: Number.isFinite(raw.volume) ? Math.max(0, Math.min(1, Number(raw.volume))) : 0,
+    mediaError: Number.isInteger(raw.mediaError) && raw.mediaError !== 0 ? Number(raw.mediaError) : null,
+  };
+  mainWindow.webContents.send('player:metrics', safe);
+});
 ipcMain.handle('provider:channels', async (): Promise<DesktopChannel[]> => {
   const response = await fetch(`${SERVICE_ORIGIN}/channels`, { signal: AbortSignal.timeout(12_000) });
   if (!response.ok) throw new Error(`JioTV Go channel request failed (HTTP ${response.status})`);

@@ -10,6 +10,7 @@ rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 cpSync(source, path.join(output, 'src'), { recursive: true });
 cpSync(path.join(overrides, 'src'), path.join(output, 'src'), { recursive: true, force: true });
+cpSync(path.join(root, 'vendor/vistaar/LICENSE'), path.join(output, 'Vistaar-LICENSE.txt'));
 
 // Vistaar owns UI/preferences; the desktop owns Jio authentication in JioTV Go.
 const storePath = path.join(output, 'src/store.ts');

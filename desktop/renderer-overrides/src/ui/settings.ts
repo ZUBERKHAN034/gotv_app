@@ -27,9 +27,10 @@ export function settingsScreen(p?: { cat?: number }): Screen {
   const jio = Store.loggedIn
   let current = p && p.cat ? p.cat : 0
   let updateState = '', signOutState = '', signingOut = false
-  let desktopRuntime = 'Checking…', widevineState = 'Checking…', licenseState = 'No request observed'
+  let desktopRuntime = 'Checking…', widevineState = 'Checking…', licenseState = 'No request observed', playerState = 'No Jio player metrics observed'
   let removeServiceListener: (() => void) | null = null
   let removeLicenseListener: (() => void) | null = null
+  let removePlayerMetricsListener: (() => void) | null = null
 
   const checked = () => { const t = Number(Store.str('okAt') || 0); return t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + fmtTime(t) : 'never' }
   const langSummary = () => { const l = Store.langs; if (!l.length) return 'All'; const n = l.map((x) => LANGUAGES[x]).filter(Boolean).sort(); return n.length <= 2 ? n.join(', ') : n.length + ' languages' }
@@ -79,6 +80,7 @@ export function settingsScreen(p?: { cat?: number }): Screen {
       { label: 'Electron / Chromium', value: desktopRuntime, kind: 'info' },
       { label: 'Widevine / EME', value: widevineState, kind: 'info' },
       { label: 'Last Jio license request', value: licenseState, kind: 'info' },
+      { label: 'Jio player media', value: playerState, kind: 'info' },
     ].concat(jio ? [{ label: 'Channels on your plan', value: Catalog.playableChannels().length + ' of ' + Catalog.all.length, kind: 'info' }, { label: 'Plan last checked', value: checked(), kind: 'info' }] : []) as Row[] },
   ]
 
@@ -138,8 +140,15 @@ export function settingsScreen(p?: { cat?: number }): Screen {
         render()
       })
       removeLicenseListener = window.vistaarDesktop.onLicenseResult((result) => { licenseState = result.error || result.result; render() })
+      removePlayerMetricsListener = window.vistaarDesktop.onPlayerMetrics((metrics) => {
+        const frames = metrics.decodedFrames === null ? 'frames n/a' : `frames ${metrics.decodedFrames}`
+        const audio = metrics.decodedAudioBytes === null ? 'audio bytes n/a' : `audio bytes ${metrics.decodedAudioBytes}`
+        const dimensions = metrics.width && metrics.height ? `${metrics.width}×${metrics.height}` : 'no video dimensions'
+        playerState = `#${metrics.channelId}: ${metrics.state}, ${dimensions}, ${frames}, ${audio}${metrics.mediaError === null ? '' : `, media error ${metrics.mediaError}`}`
+        render()
+      })
     },
-    unmount() { Catalog.onChange = null; removeServiceListener?.(); removeLicenseListener?.() },
+    unmount() { Catalog.onChange = null; removeServiceListener?.(); removeLicenseListener?.(); removePlayerMetricsListener?.() },
     onBack() { App.go('home'); return true },
     /** Left from a row returns to the category it belongs to, not whichever one sits level with the row. */
     onKey(a: Action) {

@@ -9,6 +9,7 @@ files:
   - renderer/index.html
   - renderer/theme.css
   - renderer/desktop.css
+  - renderer/Vistaar-LICENSE.txt
   - package.json
 extraResources:
   - from: build/jiotv_go

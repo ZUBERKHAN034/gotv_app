@@ -58,4 +58,4 @@ This fetches the official JioTV Go macOS ARM64 release, verifies the pinned SHA-
 
 ## Upstream licenses
 
-Vistaar's web source is MIT licensed. JioTV Go currently identifies its source repository as CC BY 4.0; the release binary's redistribution terms and notices must be confirmed before publishing. This project does not include or redistribute a Widevine CDM.
+Vistaar's MIT license is included in the packaged app. JioTV Go's current repository states CC BY 4.0; its binary notice records the upstream attribution and asks distributors to verify the asset's coverage. Retain those notices before redistributing. This project does not include or redistribute a Widevine CDM.

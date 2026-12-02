@@ -58,7 +58,8 @@ await writeFile(path.join(outputDirectory, 'NOTICE.txt'), [
   `Asset: ${assetName}`,
   `Source: ${url}`,
   `SHA-256: ${digest}`,
-  'The upstream GitHub repository reports no SPDX license assertion. Confirm redistribution rights with the upstream project before publishing or distributing builds.',
+  'Upstream repository states its source is licensed under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/.',
+  'Confirm the release executable is covered by the same license and retain required attribution before redistribution.',
   '',
 ].join('\n'));
 

@@ -19,6 +19,19 @@ export interface DesktopRuntime {
   cdm: { ready: boolean; status: unknown; error: string | null };
 }
 
+export interface PlayerMetrics {
+  channelId: string;
+  state: 'loading' | 'playing' | 'paused' | 'ended' | 'error';
+  readyState: number;
+  width: number;
+  height: number;
+  decodedFrames: number | null;
+  decodedAudioBytes: number | null;
+  muted: boolean;
+  volume: number;
+  mediaError: number | null;
+}
+
 export interface VistaarDesktopAPI {
   getRuntime(): Promise<DesktopRuntime>;
   getChannels(): Promise<DesktopChannel[]>;
@@ -27,6 +40,7 @@ export interface VistaarDesktopAPI {
   toggleFullscreen(): Promise<boolean>;
   onServiceState(callback: (state: DesktopRuntime['service']) => void): () => void;
   onLicenseResult(callback: (result: { result: string; statusCode?: number; error?: string }) => void): () => void;
+  onPlayerMetrics(callback: (metrics: PlayerMetrics) => void): () => void;
 }
 
 declare global {
