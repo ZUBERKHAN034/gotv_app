@@ -33,6 +33,12 @@ main = main.replace("  const k = Math.min(window.innerWidth / 1920, window.inner
 if (!main.includes('const scaleY = window.innerHeight / 1080')) throw new Error('Desktop fullscreen canvas sizing patch did not apply');
 writeFileSync(mainPath, main);
 
+const appUiPath = path.join(output, 'src/ui/app.ts');
+let appUi = readFileSync(appUiPath, 'utf8');
+appUi = appUi.replace("const ap = hh >= 12 ? 'pm' : 'am'; hh = hh % 12 || 12; clock.textContent = hh + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + ap", "const ap = hh >= 12 ? 'PM' : 'AM'; hh = hh % 12 || 12; clock.textContent = hh + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + ap");
+if (!appUi.includes("hh >= 12 ? 'PM' : 'AM'")) throw new Error('Desktop clock casing patch did not apply');
+writeFileSync(appUiPath, appUi);
+
 // Keep Vistaar's spatial arrow navigation, but use desktop interaction modality
 // so mouse focus does not look like a TV remote's oversized selection state.
 const focusPath = path.join(output, 'src/nav/focus.ts');
@@ -51,14 +57,18 @@ writeFileSync(focusPath, focus);
 
 const widgetsPath = path.join(output, 'src/ui/widgets.ts');
 let widgets = readFileSync(widgetsPath, 'utf8');
+widgets = widgets.replace("export const liveBadge = () => h('span', { class: 'live' }, 'LIVE')", "export const liveBadge = () => h('span', { class: 'live' }, 'LIVE')\nexport const sourceBadge = (ch: Channel) => h('span', { class: 'source-badge ' + (ch.url ? 'free-source' : 'jio-source') }, ch.url ? 'Free TV' : 'Jio TV')");
+widgets = widgets.replace("h('div', { class: 'shade' }), h('div', { class: 'tl' }, liveBadge()), star,", "h('div', { class: 'shade' }), h('div', { class: 'card-badges' }, liveBadge(), sourceBadge(ch)), star,");
+widgets = widgets.replace("const ap = hh >= 12 ? 'pm' : 'am'; hh = hh % 12 || 12; return hh + ':' + (m < 10 ? '0' : '') + m + ' ' + ap", "const ap = hh >= 12 ? 'PM' : 'AM'; hh = hh % 12 || 12; return hh + ':' + (m < 10 ? '0' : '') + m + ' ' + ap");
 widgets = widgets.replace("    this.el = h('div', { class: 'list' }, this.inner)\n", "    this.el = h('div', { class: 'list' }, this.inner)\n    this.el.addEventListener('wheel', (e) => { e.preventDefault(); this.scrollBy(e.deltaY) }, { passive: false })\n");
 widgets = widgets.replace("  private draw() {", "  private scrollBy(delta: number) {\n    const hasFocus = !!focused() && this.el.contains(focused()!)\n    const max = Math.max(0, this.items.length * this.o.rowH - this.viewH)\n    this.offset = Math.max(0, Math.min(max, this.offset + delta))\n    this.inner.style.transform = `translateY(${-this.offset}px)`\n    this.draw()\n    const visibleIndex = Math.max(0, Math.min(this.items.length - 1, Math.floor(this.offset / this.o.rowH)))\n    if (hasFocus && this.items.length) this.focusIndex(visibleIndex, false)\n  }\n\n  private draw() {");
-if (!widgets.includes("this.el.addEventListener('wheel'") || !widgets.includes('private scrollBy(delta: number)')) throw new Error('Desktop channel-list scrolling patch did not apply');
+if (!widgets.includes("this.el.addEventListener('wheel'") || !widgets.includes('private scrollBy(delta: number)') || !widgets.includes('sourceBadge(ch)') || !widgets.includes("? 'Free TV' : 'Jio TV'")) throw new Error('Desktop channel card patch did not apply');
 writeFileSync(widgetsPath, widgets);
 
 const guidePath = path.join(output, 'src/ui/guide.ts');
 let guide = readFileSync(guidePath, 'utf8');
 guide = guide.replace("  const grid = h('div', { class: 'ggrid' })", "  const grid = h('div', { class: 'ggrid' })\n  let wheelPixels = 0\n  grid.addEventListener('wheel', (e) => {\n    e.preventDefault()\n    wheelPixels += e.deltaY\n    const rowsToMove = Math.trunc(wheelPixels / ROW_STEP)\n    if (!rowsToMove) return\n    wheelPixels -= rowsToMove * ROW_STEP\n    top = Math.max(0, Math.min(Math.max(0, channels.length - ROWS), top + rowsToMove))\n    drawRows()\n  }, { passive: false })");
+guide = guide.replace(".replace(' pm', '').replace(' am', '')", ".replace(/ (AM|PM)$/, '')");
 if (!guide.includes('let wheelPixels = 0') || !guide.includes('top + rowsToMove')) throw new Error('Desktop guide scrolling patch did not apply');
 writeFileSync(guidePath, guide);
 
@@ -102,6 +112,11 @@ html.desktop-ui .hero .hb{margin-top:20px}
 html.desktop-ui .hero .hb .btn{height:60px;font-size:21px;margin-right:16px}
 html.desktop-ui .hscroll .strip{overflow-x:auto;overflow-y:hidden;transform:none!important;transition:none!important;scroll-behavior:auto;overscroll-behavior-x:contain;scrollbar-width:none}
 html.desktop-ui .hscroll .strip::-webkit-scrollbar{display:none}
+.card-badges{position:absolute;left:16px;top:16px;display:flex;align-items:center;gap:8px;z-index:2}
+.source-badge{display:inline-flex;align-items:center;height:30px;padding:0 9px;border:1px solid rgba(255,255,255,.18);border-radius:7px;background:rgba(7,8,10,.72);color:#fff;font-size:13px;font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.source-badge.free-source{border-color:rgba(103,214,151,.5)}
+.source-badge.jio-source{border-color:rgba(90,169,255,.55)}
+html.desktop-ui .row .source-badge{margin-left:8px;flex:none}
 html.desktop-ui .ggrid .grow{transition:top 140ms ease-out}
 .desktop-login-intro{top:310px;width:720px}
 .desktop-login-panel{position:absolute;right:96px;top:110px;width:820px;min-height:820px;padding:54px 56px;border:1px solid var(--hair);border-radius:32px;background:rgba(14,16,20,.92);box-shadow:0 28px 90px rgba(0,0,0,.35)}

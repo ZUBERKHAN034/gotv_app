@@ -6,7 +6,7 @@ import { Engine, resolve } from '../playback'
 import { Store } from '../store'
 import { GENRES, type Channel, type Program } from '../types'
 import { App, makeHeader, type Name, type Screen } from './app'
-import { artBg, fmtTime, langName, liveBadge, logoBox, progressBar, VList } from './widgets'
+import { artBg, fmtTime, langName, liveBadge, logoBox, progressBar, sourceBadge, VList } from './widgets'
 import { Free } from '../free'
 
 /** Jio TV, Free TV and HD: categories | channel list | live preview. One screen, three pools (port of LiveTvActivity / FreeTvActivity / HdTvActivity). */
@@ -155,7 +155,7 @@ export function browserScreen(kind: Kind): Screen {
       h('span', { class: 'num s' }, Catalog.numberOf(ch)),
       logoBox(ch, 56),
       h('div', { class: 'info' }, h('div', { class: 'nmr' }, h('div', { class: 'nm p' }, bad ? Catalog.label(ch) + '  ·  may not play' : Catalog.label(ch)), star), prog, kind === 'jio' ? bar : null),
-      liveBadge())
+      liveBadge(), sourceBadge(ch))
     row.querySelector('.logo')!.setAttribute('style', 'margin-left:0')
     if (!ch.url) Epg.load(ch.id).then((l) => { const p = Epg.now(l); if (!p) return; prog.textContent = p.title; bar.style.visibility = ''; (bar.firstChild as HTMLElement).style.width = frac(p) * 100 + '%' })
     return row
@@ -185,14 +185,16 @@ export function browserScreen(kind: Kind): Screen {
   function schedulePreview(ch: Channel) {
     clearTimeout(dwell); video.classList.remove('on')
     if (engine) engine.stop()
-    // Jio previews use the trusted JioTV Go player only after the user chooses Watch.
-    if (!ch.url) return
+    // Jio's protected player stays on its trusted Go player; use a matching
+    // public free stream for previews only when the catalogue has a twin.
+    const source = ch.url ? ch : Free.shown.find((free) => Catalog.twinOf(free.id) === ch.id)
+    if (!source) return
     dwell = window.setTimeout(async () => {
       try {
-        const r = await resolve(ch)
+        const r = await resolve(source)
         if (!preview || preview.id !== ch.id) return
         if (!engine) { engine = new Engine(video, true); engine.onFirstFrame = () => video.classList.add('on'); engine.onError = () => video.classList.remove('on') }
-        engine.load(ch, r)
+        engine.load(source, r)
       } catch { /* artwork stays */ }
     }, 800)
   }
