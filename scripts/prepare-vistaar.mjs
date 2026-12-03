@@ -25,6 +25,14 @@ let platform = readFileSync(platformPath, 'utf8');
 platform = platform.replace("get name(): string { return this.isTizen ? 'Samsung Tizen' : this.isWebOS ? 'LG webOS' : 'Browser' },", "get name(): string { return 'Electron Desktop' },");
 writeFileSync(platformPath, platform);
 
+// Vistaar uses a fixed 16:9 canvas. On desktop fullscreen, scale both axes to
+// the actual viewport so non-16:9 displays do not leave a black footer band.
+const mainPath = path.join(output, 'src/main.ts');
+let main = readFileSync(mainPath, 'utf8');
+main = main.replace("  const k = Math.min(window.innerWidth / 1920, window.innerHeight / 1080)\n  app.style.transformOrigin = '0 0'; app.style.transform = k === 1 ? '' : 'scale(' + k + ')'", "  const scaleX = window.innerWidth / 1920\n  const scaleY = window.innerHeight / 1080\n  app.style.transformOrigin = '0 0'; app.style.transform = scaleX === 1 && scaleY === 1 ? '' : `scale(${scaleX}, ${scaleY})`");
+if (!main.includes('const scaleY = window.innerHeight / 1080')) throw new Error('Desktop fullscreen canvas sizing patch did not apply');
+writeFileSync(mainPath, main);
+
 // Keep Vistaar's spatial arrow navigation, but use desktop interaction modality
 // so mouse focus does not look like a TV remote's oversized selection state.
 const focusPath = path.join(output, 'src/nav/focus.ts');
