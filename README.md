@@ -12,7 +12,7 @@ This is an experimental development build. A DRM playback success in the earlier
 ### Desktop controls
 
 - Use the mouse or trackpad to point at and click controls; interactive items show a subtle hover outline.
-- Move the pointer without moving keyboard focus. Use the mouse wheel or two-finger trackpad scroll to scroll content; virtualized channel lists advance with the scroll gesture.
+- Move the pointer without moving keyboard focus. Use the mouse wheel or two-finger trackpad gesture to scroll content itself, including the home feed and virtualized channel lists.
 - Use the four arrow keys to move spatial keyboard focus and Enter to activate the focused item.
 - Escape returns to the previous screen. TV-style hold-to-reorder behavior is disabled in the desktop build.
 - Vistaar provides browsing, category/language filters, search, favorites, recent channels, preferences, guide UI, and free M3U playback.
