@@ -92,7 +92,10 @@ cpSync(path.join(source, 'theme.css'), path.join(output, 'theme.css'));
 writeFileSync(path.join(output, 'desktop.css'), `
 .screen.player iframe.jio-player{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;z-index:1}
 .screen.player video{z-index:0}
+.screen.player video{transition:opacity .35s ease}
 .screen.player .hud,.screen.player .panel,.screen.player .errcard,.screen.player>div:not(.jio-player){z-index:2}
+.screen.player .fallback-toast{position:absolute;left:50%;bottom:48px;max-width:min(780px,80vw);padding:14px 22px;border:1px solid rgba(255,255,255,.14);border-radius:22px;background:rgba(18,21,27,.9);color:#f5f6f8;font-size:18px;font-weight:500;text-align:center;box-shadow:0 12px 36px rgba(0,0,0,.32);opacity:0;transform:translate(-50%,12px);transition:opacity .28s ease,transform .28s ease;pointer-events:none;z-index:10}
+.screen.player .fallback-toast.visible{opacity:1;transform:translate(-50%,0)}
 .desktop-login-actions{display:flex;gap:14px;margin-top:30px}
 .desktop-login-error{min-height:28px;margin-top:14px;color:var(--amber);font-size:18px;white-space:pre-line}
 html.desktop-ui [data-f]{cursor:pointer;transition:background-color .12s ease,border-color .12s ease,outline-color .12s ease}

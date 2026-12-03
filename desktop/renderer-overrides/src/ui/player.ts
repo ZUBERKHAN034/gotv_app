@@ -7,6 +7,7 @@ import type { Channel, Program } from '../types'
 import { App, type Name, type Screen } from './app'
 import { fmtTime, langName, liveBadge, logoBox, progressBar } from './widgets'
 import { JioTVGoProvider } from '../providers/jiotv-go'
+import { Free } from '../free'
 
 /** Full-screen playback: info overlay, channel zapping with neighbour prefetch, quality/audio sheet, error card. Port of PlayerActivity. */
 
@@ -25,6 +26,7 @@ export function playerScreen(p: Params): Screen {
   const ready = new Map<string, Resolved>()
   let gen = 0, retries = 0, lastId = '', program: Program | null = null, upcoming: Program | null = null
   let hideTimer = 0, tickTimer = 0, aspect = 0, embeddedPlayer = false
+  let jioFailureTimer = 0, fallbackToastTimer = 0, jioPlaying = false
   const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['cover', 'Zoom'], ['fill', 'Stretch']]
   let panelOpen = false, errorShown = false
 
@@ -56,11 +58,42 @@ export function playerScreen(p: Params): Screen {
   const retryB = h('div', { class: 'btn', f: true, onclick: () => { hideError(); retries = 0; tune(index) } }, 'Try again')
   const errCard = h('div', { class: 'errcard hide' }, h('div', { class: 'wi' }, icon('warning', 56)), errTitle, errMsg,
     h('div', { class: 'bs' }, retryB, h('div', { class: 'btn', f: true, onclick: () => leave() }, 'Back to channels')))
+  const fallbackToast = h('div', { class: 'fallback-toast', role: 'status', 'aria-live': 'polite' })
   const loading = h('div', { style: { position: 'absolute', right: '96px', top: '70px', fontSize: '22px', color: 'var(--text2)' } })
 
-  const el = h('div', { class: 'screen player' }, video, jioFrame, hud, loading, panel, errCard)
+  const el = h('div', { class: 'screen player' }, video, jioFrame, hud, loading, panel, errCard, fallbackToast)
 
-  engine.onFirstFrame = () => { loading.textContent = ''; Catalog.clearBad(channels[index].id); retries = 0 }
+  function notifyFallback(ch: Channel) {
+    fallbackToast.textContent = `Jio stream unavailable. Playing the Free TV stream for ${Catalog.label(ch)}.`
+    fallbackToast.classList.add('visible')
+    clearTimeout(fallbackToastTimer)
+    fallbackToastTimer = window.setTimeout(() => fallbackToast.classList.remove('visible'), 5_500)
+  }
+
+  function fallbackToFree(ch: Channel): boolean {
+    if (ch.url) return false
+    const free = Free.shown.find((candidate) => Catalog.twinOf(candidate.id) === ch.id)
+    if (!free) return false
+    clearTimeout(jioFailureTimer)
+    channels[index] = free
+    notifyFallback(free)
+    void tune(index)
+    return true
+  }
+
+  const removePlayerMetricsListener = window.vistaarDesktop.onPlayerMetrics((metrics) => {
+    const ch = channels[index]
+    if (!ch || ch.url || !embeddedPlayer || metrics.channelId !== ch.id) return
+    if (metrics.state === 'playing') {
+      jioPlaying = true
+      clearTimeout(jioFailureTimer)
+    } else if (metrics.state === 'error') {
+      clearTimeout(jioFailureTimer)
+      if (!fallbackToFree(ch) && !errorShown) showError('Channel unavailable', `${ch.name}'s Jio stream failed, and no matching Free TV stream is available.`)
+    }
+  })
+
+  engine.onFirstFrame = () => { loading.textContent = ''; video.style.opacity = '1'; Catalog.clearBad(channels[index].id); retries = 0 }
   engine.onTracks = () => labels()
   engine.onError = (msg) => {
     ready.delete(channels[index].id)
@@ -97,6 +130,7 @@ export function playerScreen(p: Params): Screen {
     jioFrame.classList.add('hide')
     jioFrame.src = 'about:blank'
     video.style.display = ch.url ? '' : 'none'
+    video.style.opacity = '0'
     clear(logoSlot); logoSlot.appendChild(logoBox(ch, 64)); chName.textContent = Catalog.label(ch); chNum.textContent = String(Catalog.numberOf(ch))
     ptitle.textContent = Catalog.label(ch); setMeta('Loading…'); tStart.textContent = tEnd.textContent = ''; (bar.firstChild as HTMLElement).style.width = '0%'
     labels(); reveal(true); loading.textContent = 'Loading…'
@@ -143,6 +177,7 @@ export function playerScreen(p: Params): Screen {
   async function tune(i: number) {
     index = (i + channels.length) % channels.length
     const ch = channels[index]; const g = ++gen
+    clearTimeout(jioFailureTimer); jioPlaying = false
     if (ch.id !== lastId) { retries = 0; aspect = aspect } // new channel: fresh retry budget
     hideError(); lastId = ch.id; program = null; upcoming = null
     showLoading()
@@ -159,6 +194,10 @@ export function playerScreen(p: Params): Screen {
         jioFrame.addEventListener('load', () => { if (g === gen) loading.textContent = '' }, { once: true })
         jioFrame.src = await JioTVGoProvider.getEmbeddedPlayerUrl(ch)
         if (g !== gen) return
+        jioFailureTimer = window.setTimeout(() => {
+          if (g !== gen || !embeddedPlayer || jioPlaying) return
+          if (!fallbackToFree(ch)) showError('Channel unavailable', `${ch.name}'s Jio stream did not start, and no matching Free TV stream is available.`)
+        }, 25_000)
       } else {
         embeddedPlayer = false
         video.style.display = ''
@@ -168,6 +207,7 @@ export function playerScreen(p: Params): Screen {
       prefetch(index + 1); prefetch(index - 1)
     } catch (e) {
       if (g !== gen) return
+      if (!ch.url && fallbackToFree(ch)) return
       const msg = String((e as Error).message || '')
       showError('Channel unavailable', (ch.url ? `${ch.name} can't be played right now. Free streams go offline often, so try another channel.`
         : msg.indexOf('419') >= 0 ? 'Your Jio session has expired. Sign out and sign in again from Settings.'
@@ -188,7 +228,7 @@ export function playerScreen(p: Params): Screen {
   return {
     el,
     mount() { video.style.objectFit = ASPECTS[aspect][0] },
-    unmount() { gen++; engine.stop(); jioFrame.src = 'about:blank'; clearTimeout(hideTimer); clearInterval(tickTimer) },
+    unmount() { gen++; engine.stop(); jioFrame.src = 'about:blank'; clearTimeout(hideTimer); clearTimeout(jioFailureTimer); clearTimeout(fallbackToastTimer); removePlayerMetricsListener(); clearInterval(tickTimer) },
     onBack() {
       if (panelOpen) { closePanel(); return true }
       if (errorShown) { leave(); return true }
