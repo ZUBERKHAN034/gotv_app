@@ -58,6 +58,8 @@ const homePath = path.join(output, 'src/ui/home.ts');
 let home = readFileSync(homePath, 'utf8');
 home = home.replace("const rows = h('div', { style: { position: 'absolute', left: '0', top: '790px', width: '1920px' } })", "const rows = h('div', { style: { position: 'relative', left: '0', top: '0', width: '1920px', marginTop: '40px' } })");
 if (!home.includes("position: 'relative', left: '0', top: '0'")) throw new Error('Desktop home scroll layout patch did not apply');
+home = home.replace("const col = h('div', { class: 'hcol', style: { paddingTop: '0' } }", "const col = h('div', { class: 'hcol', style: { paddingTop: '140px' } }");
+if (!home.includes("paddingTop: '140px'")) throw new Error('Desktop home header spacing patch did not apply');
 home = home.replace("    const x = cd.offsetLeft\n    st.style.transition = 'transform .2s'; st.style.transform = `translateX(${-Math.max(0, x - 96 - 400)}px)`\n    const sec = st.parentElement as HTMLElement\n    const y = sec.offsetTop + 790\n    col.style.transform = `translateY(${-Math.max(0, y - 150)}px)`\n    setHeader(true)", "    const x = cd.offsetLeft\n    const sec = st.parentElement as HTMLElement\n    if (document.documentElement.classList.contains('desktop-ui')) {\n      st.scrollTo({ left: Math.max(0, x - (st.clientWidth - cd.clientWidth) / 2), behavior: 'smooth' })\n      const y = sec.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop\n      scroll.scrollTo({ top: Math.max(0, y - 150), behavior: 'smooth' })\n      setHeader(false)\n      return\n    }\n    st.style.transition = 'transform .2s'; st.style.transform = `translateX(${-Math.max(0, x - 96 - 400)}px)`\n    const y = sec.offsetTop + 790\n    col.style.transform = `translateY(${-Math.max(0, y - 150)}px)`\n    setHeader(true)");
 if (!home.includes("st.scrollTo({ left:") || !home.includes("scroll.scrollTo({ top:")) throw new Error('Desktop home carousel behavior patch did not apply');
 writeFileSync(homePath, home);
@@ -81,7 +83,7 @@ html.desktop-ui .cats,html.desktop-ui .fbox,html.desktop-ui .grid,html.desktop-u
 html.desktop-ui .cats,html.desktop-ui .fbox,html.desktop-ui .grid,html.desktop-ui .set-main{scroll-behavior:smooth}
 html.desktop-ui .list .inner{transition:transform 160ms cubic-bezier(.2,.7,.2,1)}
 html.desktop-ui .hscroll{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.24) transparent}
-html.desktop-ui .hcol{position:relative;height:auto;padding-top:0;padding-bottom:80px;transform:none!important;transition:none}
+html.desktop-ui .hcol{position:relative;height:auto;padding-top:140px;padding-bottom:80px;transform:none!important;transition:none}
 html.desktop-ui .hcol .hero{position:relative;left:96px;top:0}
 html.desktop-ui .hero .big{font-size:64px;line-height:1.08;margin-top:14px}
 html.desktop-ui .hero .hs{font-size:22px;margin-top:6px}
