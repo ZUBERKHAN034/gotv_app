@@ -8,6 +8,12 @@ This is an experimental development build. A DRM playback success in the earlier
 
 - ECS is pinned to `45.2.1+wvcus`; do not replace it with stock Electron without a separately tested DRM migration.
 - `vendor/vistaar` is the clean upstream clone used as the source baseline. `scripts/prepare-vistaar.mjs` copies its `web/src` UI into the generated `renderer/` tree, then overlays narrow desktop adapters under `desktop/renderer-overrides/`.
+
+### Desktop controls
+
+- Use the mouse or trackpad to point at and click controls; interactive items show a subtle hover outline.
+- Use the four arrow keys to move spatial keyboard focus and Enter to activate the focused item.
+- Escape returns to the previous screen. TV-style hold-to-reorder behavior is disabled in the desktop build.
 - Vistaar provides browsing, category/language filters, search, favorites, recent channels, preferences, guide UI, and free M3U playback.
 - Electron main starts and monitors the local JioTV Go executable. A fixed preload API exposes sanitized catalogue models, validated player routes, runtime diagnostics, and fullscreen only.
 - JioTV Go authentication stays in its local web interface. Jio channels play through JioTV Go's existing `/play/:channel_id` page inside the app window. Vistaar continues to play free M3U streams using its own player.

@@ -9,6 +9,7 @@
 |---|---|---|
 | Vistaar source audit | Passed | Local upstream clone at `vendor/vistaar`, commit `29f7d6c27310f9f232edfdca2b22c3c5a84a4c3e`; framework, app screens, state, platform layer and current Jio player path inspected. |
 | Renderer build and strict typecheck | Passed | `pnpm build:app` completed; esbuild generated the renderer and TypeScript checked renderer + Electron main. |
+| Desktop pointer and arrow-key controls | Build passed; interactive behavior not visually verified | Mouse/trackpad hover and click styling, arrow-key spatial focus, Enter activation, and disabled remote hold actions are implemented. The packaged arm64 app was rebuilt; manual pointer/keyboard interaction still needs a user run. |
 | JioTV Go asset | Passed | Official v3.22.0 macOS ARM64 asset SHA-256 verified as `ccec8bfbde5e1a05ac36db1563075a5702f3c72eea56279f4a2630dbfc47d857`. |
 | Apple Silicon packaging | Passed | Final artifact: `release-vistaar-final/mac-arm64/Vistaar TV.app`, built with ECS 45.2.1+wvcus and electron-builder 26.0.12. The earlier feasibility package in `release/` was not overwritten. |
 | License notices in package | Passed | The final app contains `Vistaar-LICENSE.txt`; JioTV Go's extra resources contain the pinned release URL, SHA-256, and CC BY 4.0 attribution notice. |

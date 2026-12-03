@@ -25,7 +25,18 @@ let platform = readFileSync(platformPath, 'utf8');
 platform = platform.replace("get name(): string { return this.isTizen ? 'Samsung Tizen' : this.isWebOS ? 'LG webOS' : 'Browser' },", "get name(): string { return 'Electron Desktop' },");
 writeFileSync(platformPath, platform);
 
+// Keep Vistaar's spatial arrow navigation, but use desktop interaction modality
+// so mouse focus does not look like a TV remote's oversized selection state.
+const focusPath = path.join(output, 'src/nav/focus.ts');
+let focus = readFileSync(focusPath, 'utf8');
+focus = focus.replace("  document.addEventListener('keydown', (e) => {\n    const a = keyAction(e.keyCode)", "  document.addEventListener('keydown', (e) => {\n    if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') { document.documentElement.classList.add('keyboard-nav'); document.documentElement.classList.remove('pointer-nav') }\n    const a = keyAction(e.keyCode)");
+focus = focus.replace("if (!e.repeat) { held = false; holdTimer = window.setTimeout(() => { held = true; if (current) current.dispatchEvent(new CustomEvent('vhold')) }, 600) }", "if (!document.documentElement.classList.contains('desktop-ui') && !e.repeat) { held = false; holdTimer = window.setTimeout(() => { held = true; if (current) current.dispatchEvent(new CustomEvent('vhold')) }, 600) }");
+focus = focus.replace("  // Magic Remote pointer: hovering focuses, clicking activates (click is native).\n  document.addEventListener('mouseover',", "  // Desktop pointer hover focuses items; native click handlers activate them.\n  document.addEventListener('pointermove', () => { document.documentElement.classList.add('pointer-nav'); document.documentElement.classList.remove('keyboard-nav') }, { passive: true });\n  document.addEventListener('mouseover',");
+if (!focus.includes("classList.add('keyboard-nav')") || !focus.includes("classList.add('pointer-nav')") || !focus.includes("!document.documentElement.classList.contains('desktop-ui')")) throw new Error('Desktop navigation patch did not apply');
+writeFileSync(focusPath, focus);
+
 let html = readFileSync(path.join(source, 'index.html'), 'utf8');
+html = html.replace('<html', '<html class="desktop-ui pointer-nav"');
 html = html.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: https: http:; connect-src \'self\' https: http:; media-src \'self\' data: blob: https: http:; frame-src http://127.0.0.1:5001;">');
 html = html.replace('</head>', '<link rel="stylesheet" href="desktop.css"></head>');
 html = html.replace('width=1920, height=1080', 'width=device-width, initial-scale=1');
@@ -39,4 +50,22 @@ writeFileSync(path.join(output, 'desktop.css'), `
 .desktop-login-note{position:absolute;left:96px;top:260px;width:720px;color:var(--text2);font-size:24px;line-height:1.4}
 .desktop-login-actions{position:absolute;left:96px;top:590px;display:flex;gap:14px}
 .desktop-login-error{position:absolute;left:96px;top:690px;width:740px;color:var(--amber);font-size:20px;white-space:pre-line}
+html.desktop-ui [data-f]{cursor:pointer;transition:background-color .12s ease,border-color .12s ease,outline-color .12s ease}
+html.desktop-ui [data-f]:hover{outline:2px solid rgba(90,169,255,.72);outline-offset:2px;z-index:3}
+html.desktop-ui.keyboard-nav [data-f].focus{outline:2px solid var(--accent);outline-offset:3px;transform:none!important;box-shadow:none!important;z-index:3}
+html.desktop-ui.pointer-nav [data-f].focus{outline:none;transform:none!important;box-shadow:none!important}
+html.desktop-ui .focus.pill{background:transparent!important;color:var(--muted)!important}
+html.desktop-ui .focus.pill.on{background:var(--sel)!important;color:var(--text)!important}
+html.desktop-ui .focus.row{background:transparent!important;color:var(--text)!important}
+html.desktop-ui .focus.key,html.desktop-ui .focus.srow,html.desktop-ui .focus.sitem,html.desktop-ui .focus.popt{background:var(--surface)!important;color:var(--text)!important}
+html.desktop-ui .focus.btn,html.desktop-ui .focus.bigbtn{background:var(--fill)!important;color:var(--text)!important}
+html.desktop-ui .focus.cat{background:transparent!important;color:var(--muted)!important}
+html.desktop-ui .focus.cat.on,html.desktop-ui .focus.chip.on,html.desktop-ui .focus.tab.on{background:var(--sel)!important;color:var(--text)!important}
+html.desktop-ui .focus.chip,html.desktop-ui .focus.tab{background:var(--surface)!important;color:var(--text)!important}
+html.desktop-ui .focus.circle{background:var(--glass)!important;color:var(--muted)!important}
+html.desktop-ui .focus.card,html.desktop-ui .focus.fcard{background:transparent!important;border-color:transparent!important}
+html.desktop-ui .focus.gblk{background:var(--surface)!important}
+html.desktop-ui .focus.gblk .gt{color:var(--text)!important}
+html.desktop-ui .focus.gblk .gs{color:var(--muted)!important}
+html.desktop-ui .focus .p,html.desktop-ui .focus .s,html.desktop-ui .focus .a,html.desktop-ui .focus .m{color:inherit!important}
 `);
