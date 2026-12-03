@@ -8,6 +8,7 @@ import type { DesktopChannel, DesktopRuntime, PlayerMetrics } from '../shared/co
 import { JioTVGoService } from './services/jiotv-go';
 
 const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
+const JIO_CHANNEL_LOGO_ORIGIN = 'https://jiotv.catchup.cdn.jio.com/dare_images/images/';
 app.setPath('userData', path.join(app.getPath('appData'), 'dev.jiotv.desktop.drm-poc'));
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 const isLicensePath = (url: string): boolean => {
@@ -215,9 +216,13 @@ function firstValue(record: Record<string, unknown>, keys: string[]): unknown {
 }
 
 function safeLogo(value: unknown): string {
-  if (typeof value !== 'string') return '';
+  if (typeof value !== 'string' || !value.trim()) return '';
+  const logo = value.trim();
+  // JioTV Go returns the official Jio asset filename, not a URL. Keep the
+  // filename constrained to a single path segment before using Jio's CDN.
+  if (/^[A-Za-z0-9_.-]+$/.test(logo)) return new URL(encodeURIComponent(logo), JIO_CHANNEL_LOGO_ORIGIN).href;
   try {
-    const url = new URL(value, SERVICE_ORIGIN);
+    const url = new URL(logo);
     return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
   } catch { return ''; }
 }
