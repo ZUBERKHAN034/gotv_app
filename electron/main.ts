@@ -274,9 +274,39 @@ ipcMain.handle('provider:channels', async (): Promise<DesktopChannel[]> => {
 });
 ipcMain.handle('provider:player-url', (_event, channelId: unknown) => {
   if (typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid channel identifier');
-  return `${SERVICE_ORIGIN}/play/${channelId}`;
+  // The standalone player route avoids embedding JioTV Go's full web interface.
+  return `${SERVICE_ORIGIN}/mpd/${channelId}`;
 });
-ipcMain.handle('desktop:jio-login-url', () => SERVICE_ORIGIN);
+ipcMain.handle('desktop:jio-send-otp', async (_event, phoneNumber: unknown) => {
+  if (typeof phoneNumber !== 'string' || !/^\d{10}$/.test(phoneNumber)) throw new Error('Enter a valid 10-digit Jio mobile number.');
+  const response = await fetch(`${SERVICE_ORIGIN}/login/sendOTP`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: `+91${phoneNumber}` }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error('Could not send the sign-in code. Check the number and try again.');
+  const result: unknown = await response.json().catch(() => null);
+  return !!result && typeof result === 'object' && (result as Record<string, unknown>).status === true;
+});
+ipcMain.handle('desktop:jio-verify-otp', async (_event, phoneNumber: unknown, otp: unknown) => {
+  if (typeof phoneNumber !== 'string' || !/^\d{10}$/.test(phoneNumber)) throw new Error('Enter a valid 10-digit Jio mobile number.');
+  if (typeof otp !== 'string' || !/^\d{4,8}$/.test(otp)) throw new Error('Enter the code from your SMS.');
+  const response = await fetch(`${SERVICE_ORIGIN}/login/verifyOTP`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: `+91${phoneNumber}`, otp }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) return { ok: false, message: 'Could not verify the code. Try again.' };
+  const result: unknown = await response.json().catch(() => null);
+  const ok = !!result && typeof result === 'object' && (result as Record<string, unknown>).status === 'success';
+  return { ok, message: ok ? '' : 'That code is invalid or expired. Try again.' };
+});
+ipcMain.handle('desktop:jio-logout', async () => {
+  const response = await fetch(`${SERVICE_ORIGIN}/logout`, { redirect: 'manual', signal: AbortSignal.timeout(12_000) });
+  if (!response.ok && (response.status < 300 || response.status >= 400)) throw new Error('Could not disconnect the account. Try again.');
+});
 
 ipcMain.handle('desktop:toggle-fullscreen', () => {
   if (!mainWindow) return false;

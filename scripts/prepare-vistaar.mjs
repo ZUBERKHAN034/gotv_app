@@ -29,7 +29,8 @@ writeFileSync(platformPath, platform);
 // so mouse focus does not look like a TV remote's oversized selection state.
 const focusPath = path.join(output, 'src/nav/focus.ts');
 let focus = readFileSync(focusPath, 'utf8');
-focus = focus.replace("  document.addEventListener('keydown', (e) => {\n    const a = keyAction(e.keyCode)", "  document.addEventListener('keydown', (e) => {\n    if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') { document.documentElement.classList.add('keyboard-nav'); document.documentElement.classList.remove('pointer-nav') }\n    const a = keyAction(e.keyCode)");
+focus = focus.replace("  document.addEventListener('keydown', (e) => {\n    const a = keyAction(e.keyCode)", "  document.addEventListener('keydown', (e) => {\n    if (document.documentElement.classList.contains('desktop-ui') && e.target instanceof HTMLElement && e.target.matches('input, textarea, select, [contenteditable=\"true\"]') && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return\n    if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') { document.documentElement.classList.add('keyboard-nav'); document.documentElement.classList.remove('pointer-nav') }\n    const a = keyAction(e.keyCode)");
+focus = focus.replace("  document.addEventListener('keyup', (e) => {\n    const a = keyAction(e.keyCode)", "  document.addEventListener('keyup', (e) => {\n    if (document.documentElement.classList.contains('desktop-ui') && e.key === 'Enter' && e.target instanceof HTMLElement && e.target.matches('input, textarea, select, [contenteditable=\"true\"]')) return\n    const a = keyAction(e.keyCode)");
 focus = focus.replace("if (!e.repeat) { held = false; holdTimer = window.setTimeout(() => { held = true; if (current) current.dispatchEvent(new CustomEvent('vhold')) }, 600) }", "if (!document.documentElement.classList.contains('desktop-ui') && !e.repeat) { held = false; holdTimer = window.setTimeout(() => { held = true; if (current) current.dispatchEvent(new CustomEvent('vhold')) }, 600) }");
 focus = focus.replace("  // Magic Remote pointer: hovering focuses, clicking activates (click is native).\n  document.addEventListener('mouseover',", "  // Desktop pointer hover focuses items; native click handlers activate them.\n  document.addEventListener('pointermove', () => { document.documentElement.classList.add('pointer-nav'); document.documentElement.classList.remove('keyboard-nav') }, { passive: true });\n  document.addEventListener('mouseover',");
 focus = focus.replace("keyHandler(action, e))) move(dir)", "keyHandler(action, new KeyboardEvent('keydown', { key: dir === 'down' ? 'ArrowDown' : 'ArrowUp' })))) move(dir)");
@@ -70,10 +71,8 @@ writeFileSync(path.join(output, 'desktop.css'), `
 .screen.player iframe.jio-player{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;z-index:1}
 .screen.player video{z-index:0}
 .screen.player .hud,.screen.player .panel,.screen.player .errcard,.screen.player>div:not(.jio-player){z-index:2}
-.desktop-login-frame{position:absolute;left:920px;top:90px;width:860px;height:900px;border:1px solid rgba(255,255,255,.12);border-radius:24px;background:#101318}
-.desktop-login-note{position:absolute;left:96px;top:260px;width:720px;color:var(--text2);font-size:24px;line-height:1.4}
-.desktop-login-actions{position:absolute;left:96px;top:590px;display:flex;gap:14px}
-.desktop-login-error{position:absolute;left:96px;top:690px;width:740px;color:var(--amber);font-size:20px;white-space:pre-line}
+.desktop-login-actions{display:flex;gap:14px;margin-top:30px}
+.desktop-login-error{min-height:28px;margin-top:14px;color:var(--amber);font-size:18px;white-space:pre-line}
 html.desktop-ui [data-f]{cursor:pointer;transition:background-color .12s ease,border-color .12s ease,outline-color .12s ease}
 html.desktop-ui [data-f]:hover{outline:2px solid rgba(90,169,255,.72);outline-offset:2px;z-index:3}
 html.desktop-ui .cats,html.desktop-ui .fbox,html.desktop-ui .grid,html.desktop-ui .set-main{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.24) transparent}
@@ -83,6 +82,19 @@ html.desktop-ui .hscroll{overflow-x:hidden;overflow-y:auto;overscroll-behavior:c
 html.desktop-ui .hcol{position:relative;height:auto;padding-top:218px;padding-bottom:80px;transform:none!important;transition:none}
 html.desktop-ui .hcol .hero{position:relative;left:96px;top:0}
 html.desktop-ui .ggrid .grow{transition:top 140ms ease-out}
+.desktop-login-intro{top:310px;width:720px}
+.desktop-login-panel{position:absolute;right:96px;top:110px;width:820px;min-height:820px;padding:54px 56px;border:1px solid var(--hair);border-radius:32px;background:rgba(14,16,20,.92);box-shadow:0 28px 90px rgba(0,0,0,.35)}
+.desktop-login-title{font-size:40px;font-weight:600;letter-spacing:-.02em}
+.desktop-login-copy{font-size:21px;line-height:1.4;color:var(--text2);margin:12px 0 38px}
+.desktop-login-label{display:block;font-size:20px;font-weight:500;color:var(--muted);margin:18px 0 10px}
+.desktop-login-input{width:100%;height:68px;padding:0 20px;border:1px solid rgba(255,255,255,.14);border-radius:14px;background:var(--surface);color:var(--text);font-family:inherit;font-size:22px;outline:none}
+.desktop-login-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(90,169,255,.2)}
+.desktop-login-message{font-size:18px;color:var(--muted);margin-top:14px;min-height:26px}
+.desktop-otp-section{margin-top:24px}
+.desktop-login-panel .bigbtn{height:64px;padding:0 24px;flex:1;border:0;cursor:pointer}
+.desktop-login-panel .bigbtn:disabled{opacity:.5;cursor:default}
+.desktop-login-panel>.bigbtn{margin-top:14px;width:100%}
+.desktop-login-privacy{font-size:16px;line-height:1.4;color:var(--dim);margin-top:34px}
 html.desktop-ui.keyboard-nav [data-f].focus{outline:2px solid var(--accent);outline-offset:3px;transform:none!important;box-shadow:none!important;z-index:3}
 html.desktop-ui.pointer-nav [data-f].focus{outline:none;transform:none!important;box-shadow:none!important}
 html.desktop-ui .focus.pill{background:transparent!important;color:var(--muted)!important}

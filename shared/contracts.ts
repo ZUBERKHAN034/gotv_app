@@ -36,7 +36,9 @@ export interface VistaarDesktopAPI {
   getRuntime(): Promise<DesktopRuntime>;
   getChannels(): Promise<DesktopChannel[]>;
   getPlayerUrl(channelId: string): Promise<string>;
-  getLoginUrl(): Promise<string>;
+  sendLoginOtp(phoneNumber: string): Promise<boolean>;
+  verifyLoginOtp(phoneNumber: string, otp: string): Promise<{ ok: boolean; message: string }>;
+  logoutJio(): Promise<void>;
   toggleFullscreen(): Promise<boolean>;
   onServiceState(callback: (state: DesktopRuntime['service']) => void): () => void;
   onLicenseResult(callback: (result: { result: string; statusCode?: number; error?: string }) => void): () => void;

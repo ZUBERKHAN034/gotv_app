@@ -20,7 +20,7 @@ export function playerScreen(p: Params): Screen {
   if (index < 0) { setTimeout(leave, 0); return { el: h('div', { class: 'screen player' }) } }
 
   const video = h('video', { playsinline: true }) as HTMLVideoElement
-  const jioFrame = h('iframe', { class: 'jio-player hide', title: 'JioTV Go player', allow: 'autoplay; fullscreen; encrypted-media', allowfullscreen: true, referrerpolicy: 'no-referrer' }) as HTMLIFrameElement
+  const jioFrame = h('iframe', { class: 'jio-player hide', title: 'Live channel video', allow: 'autoplay; fullscreen; encrypted-media', allowfullscreen: true, referrerpolicy: 'no-referrer' }) as HTMLIFrameElement
   const engine = new Engine(video, false)
   const ready = new Map<string, Resolved>()
   let gen = 0, retries = 0, lastId = '', program: Program | null = null, upcoming: Program | null = null
@@ -155,7 +155,7 @@ export function playerScreen(p: Params): Screen {
         engine.stop()
         embeddedPlayer = true
         jioFrame.classList.remove('hide')
-        loading.textContent = 'Opening JioTV Go player…'
+        loading.textContent = 'Opening channel…'
         jioFrame.addEventListener('load', () => { if (g === gen) loading.textContent = '' }, { once: true })
         jioFrame.src = await JioTVGoProvider.getEmbeddedPlayerUrl(ch)
         if (g !== gen) return

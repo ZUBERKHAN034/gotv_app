@@ -7,7 +7,9 @@ const api: VistaarDesktopAPI = {
   getRuntime: () => ipcRenderer.invoke('desktop:runtime') as Promise<DesktopRuntime>,
   getChannels: () => ipcRenderer.invoke('provider:channels'),
   getPlayerUrl: (channelId) => ipcRenderer.invoke('provider:player-url', channelId),
-  getLoginUrl: () => ipcRenderer.invoke('desktop:jio-login-url'),
+  sendLoginOtp: (phoneNumber) => ipcRenderer.invoke('desktop:jio-send-otp', phoneNumber),
+  verifyLoginOtp: (phoneNumber, otp) => ipcRenderer.invoke('desktop:jio-verify-otp', phoneNumber, otp),
+  logoutJio: () => ipcRenderer.invoke('desktop:jio-logout'),
   toggleFullscreen: () => ipcRenderer.invoke('desktop:toggle-fullscreen'),
   onServiceState(callback) {
     const listener = (_event: Electron.IpcRendererEvent, state: DesktopRuntime['service']) => callback(state);
@@ -29,7 +31,7 @@ const api: VistaarDesktopAPI = {
 if (process.isMainFrame) {
   contextBridge.exposeInMainWorld('vistaarDesktop', api);
 } else if (location.origin === SERVICE_ORIGIN) {
-  const match = location.pathname.match(/^\/play\/(\d{1,8})\/?$/);
+  const match = location.pathname.match(/^\/(?:play|mpd|player)\/(\d{1,8})\/?$/);
   if (match) observePlayer(match[1]);
 }
 

@@ -56,7 +56,7 @@ export function settingsScreen(p?: { cat?: number }): Screen {
 
   const cats: Cat[] = [
     { label: 'Library', icon: 'list', intro: 'Keep the channel list and your saved channels tidy.', rows: () => [
-      { label: 'Refresh channels', desc: jio ? 'Reload channels returned by local JioTV Go' : 'Reload the free channel list', value: Catalog.scanning ? `Checking ${Catalog.scanned}/${Catalog.all.length}` : jio ? 'Checked ' + checked() : '', act: () => { Catalog.start(true); render() } },
+      { label: 'Refresh channels', desc: jio ? 'Reload your available live channels' : 'Reload the free channel list', value: Catalog.scanning ? `Checking ${Catalog.scanned}/${Catalog.all.length}` : jio ? 'Checked ' + checked() : '', act: () => { Catalog.start(true); render() } },
       { label: 'Languages', desc: 'Only channels in these languages are listed', value: langSummary(), act: () => App.go('language', { first: false }) },
       { label: 'Home categories', desc: 'Choose which rows Home shows first', value: genreSummary(), act: () => App.go('language', { first: false, categories: true }) },
       { label: 'Free TV playlist', desc: 'Choose a country or paste any M3U link', value: playlistName(), act: () => App.go('playlist') },
@@ -65,8 +65,8 @@ export function settingsScreen(p?: { cat?: number }): Screen {
       { label: 'Clear recently watched', desc: 'Resets Home and the remembered audio language of each channel', act: () => { Catalog.clearRecents(); Store.clearAudioPrefs(); render() } },
     ] },
     { label: 'Startup', icon: 'play', intro: 'Choose the screen Vistaar opens on.', rows: () => navTabs().map(([label, name]): Row => ({ label, selected: name === startTab(), act: () => { Store.startTab = name; render() } })) },
-    { label: 'Account', icon: 'logout', intro: jio ? 'JioTV Go returned a channel catalogue. Account credentials and sign-in stay in JioTV Go.' : 'You are using the free channels only.', rows: () => [
-      jio ? { label: 'Forget JioTV Go connection', desc: 'Hide Jio channels in Vistaar. JioTV Go keeps its account session.', value: signOutState, destructive: true, act: () => signOut() }
+    { label: 'Account', icon: 'logout', intro: jio ? 'Your live TV account is connected to Vistaar.' : 'You are using the free channels only.', rows: () => [
+      jio ? { label: 'Disconnect account', desc: 'Sign out and remove live channels from this app.', value: signOutState, destructive: true, act: () => signOut() }
         : { label: 'Sign in to Jio', desc: 'Add your Jio channels, guide and HD', act: () => App.go('login', { add: true }) },
       { label: 'Exit app', desc: 'Close the app', act: () => exitDialog() },
     ] },
@@ -79,8 +79,8 @@ export function settingsScreen(p?: { cat?: number }): Screen {
       { label: 'Device', value: Platform.name + ' · Chromium ' + Platform.chromium, kind: 'info' },
       { label: 'Electron / Chromium', value: desktopRuntime, kind: 'info' },
       { label: 'Widevine / EME', value: widevineState, kind: 'info' },
-      { label: 'Last Jio license request', value: licenseState, kind: 'info' },
-      { label: 'Jio player media', value: playerState, kind: 'info' },
+      { label: 'Last license request', value: licenseState, kind: 'info' },
+      { label: 'Channel player media', value: playerState, kind: 'info' },
     ].concat(jio ? [{ label: 'Channels on your plan', value: Catalog.playableChannels().length + ' of ' + Catalog.all.length, kind: 'info' }, { label: 'Plan last checked', value: checked(), kind: 'info' }] : []) as Row[] },
   ]
 
@@ -119,7 +119,7 @@ export function settingsScreen(p?: { cat?: number }): Screen {
     mount() {
       Catalog.onChange = () => render(); Catalog.start(false); focusFirst('.srow')
       void window.vistaarDesktop.getRuntime().then(async (runtime) => {
-        desktopRuntime = `${runtime.electron} / ${runtime.chromium} · ${runtime.platform} ${runtime.architecture}; JioTV Go ${runtime.service.running ? 'ready' : 'stopped'}`
+        desktopRuntime = `${runtime.electron} / ${runtime.chromium} · ${runtime.platform} ${runtime.architecture}; Local service ${runtime.service.running ? 'ready' : 'stopped'}`
         const component = runtime.cdm.status ? JSON.stringify(runtime.cdm.status) : runtime.cdm.error || 'not reported'
         widevineState = `Component ${component}; checking EME…`
         render()
@@ -136,7 +136,7 @@ export function settingsScreen(p?: { cat?: number }): Screen {
         render()
       }).catch((error) => { desktopRuntime = error instanceof Error ? error.message : 'Runtime query failed'; render() })
       removeServiceListener = window.vistaarDesktop.onServiceState((state) => {
-        desktopRuntime = `${desktopRuntime.split('; JioTV Go')[0]}; JioTV Go ${state.running ? 'ready' : 'stopped'}`
+        desktopRuntime = `${desktopRuntime.split('; Local service')[0]}; Local service ${state.running ? 'ready' : 'stopped'}`
         render()
       })
       removeLicenseListener = window.vistaarDesktop.onLicenseResult((result) => { licenseState = result.error || result.result; render() })

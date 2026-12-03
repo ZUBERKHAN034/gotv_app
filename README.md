@@ -16,8 +16,8 @@ This is an experimental development build. A DRM playback success in the earlier
 - Use the four arrow keys to move spatial keyboard focus and Enter to activate the focused item.
 - Escape returns to the previous screen. TV-style hold-to-reorder behavior is disabled in the desktop build.
 - Vistaar provides browsing, category/language filters, search, favorites, recent channels, preferences, guide UI, and free M3U playback.
-- Electron main starts and monitors the local JioTV Go executable. A fixed preload API exposes sanitized catalogue models, validated player routes, runtime diagnostics, and fullscreen only.
-- JioTV Go authentication stays in its local web interface. Jio channels play through JioTV Go's existing `/play/:channel_id` page inside the app window. Vistaar continues to play free M3U streams using its own player.
+- Electron main starts and monitors the local JioTV Go executable. A fixed preload API exposes sanitized catalogue models, validated player routes, OTP send/verify status, account disconnect, runtime diagnostics, and fullscreen.
+- Sign-in and account screens use Vistaar's own interface. The local service handles OTP verification and retains credentials; playback uses its standalone player route inside Vistaar's player screen. Free M3U streams use Vistaar's own player.
 - The JioTV Go EPG response contract is not yet verified for the bundled release; the adapted guide therefore has no Jio programme data at this stage.
 
 ## Requirements
@@ -37,7 +37,7 @@ pnpm start
 
 `pnpm install` uses a `pnpm-workspace.yaml` supply-chain exception for the pinned Castlabs dependency graph, which includes a GitHub-hosted Electron node-gyp fork. The lockfile pins that source. The build policy approves only esbuild's install step and denies the unrelated Windows installer build script on this macOS-first project. The renderer is generated from the local Vistaar clone for each build; do not edit the generated `renderer/` directory.
 
-On first run, JioTV Go starts locally if no compatible service is already listening. Open **Settings → Account → Sign in to Jio** to use the embedded JioTV Go login page, then choose **Check connection and continue**. The app-managed service shuts down when the app exits; an already-running service is reused and left alone.
+On first run, the local streaming service starts if no compatible service is already listening. Open **Settings → Account → Sign in to Jio** and complete the OTP flow in Vistaar. The app-managed service shuts down when the app exits; an already-running service is reused and left alone.
 
 ## Apple Silicon package
 
