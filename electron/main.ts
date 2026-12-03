@@ -16,6 +16,7 @@ const isLicensePath = (url: string): boolean => {
   return /\/live\/key\//.test(pathname) || pathname === '/drm';
 };
 let mainWindow: BrowserWindow | null = null;
+let startupComplete = false;
 
 type CdmState = {
   ready: boolean;
@@ -87,13 +88,21 @@ function installSubframePolicy(): void {
 }
 
 function createWindow(): void {
-  mainWindow = new BrowserWindow({
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    return;
+  }
+
+  const window = new BrowserWindow({
     title: 'Vistaar TV',
     width: 1600,
     height: 1000,
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#090b0f',
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -101,15 +110,19 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+  mainWindow = window;
+  window.once('ready-to-show', () => {
+    if (mainWindow === window && !window.isDestroyed()) window.show();
+  });
 
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  mainWindow.webContents.on('will-navigate', (event, target) => {
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event, target) => {
     try {
       if (fileURLToPath(target) !== path.join(app.getAppPath(), 'renderer', 'index.html')) event.preventDefault();
     } catch { event.preventDefault(); }
   });
-  void mainWindow.loadFile(path.join(app.getAppPath(), 'renderer', 'index.html'));
-  mainWindow.on('closed', () => { mainWindow = null; });
+  void window.loadFile(path.join(app.getAppPath(), 'renderer', 'index.html'));
+  window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
 }
 
 function shellQuote(value: string): string {
@@ -350,6 +363,7 @@ app.whenReady().then(async () => {
     }
     installNetworkDiagnostics();
     installSubframePolicy();
+    startupComplete = true;
     createWindow();
     const healthPoll = setInterval(() => {
       void jioTVService.checkHealth().then(() => {
@@ -378,7 +392,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  if (startupComplete && BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 
 app.on('before-quit', (event) => {
