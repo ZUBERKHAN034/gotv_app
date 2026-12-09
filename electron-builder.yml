@@ -1,5 +1,6 @@
 appId: dev.gotv.desktop
 productName: GO TV
+artifactName: GO-TV-${version}-${os}-${arch}.${ext}
 directories:
   output: release-go-tv
   buildResources: build
