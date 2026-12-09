@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - name: macOS Apple Silicon
-            runner: macos-15
+            runner: macos-15-intel
             artifact: GO-TV-mac-arm64
           - name: macOS Intel
             runner: macos-15-intel
@@ -39,11 +39,25 @@ jobs:
           version: 12.25.1
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Build distributable
+      - name: Build native distributable
+        if: matrix.artifact != 'GO-TV-mac-arm64'
         env:
           IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: pnpm package:release
+      - name: Build Apple Silicon distributable
+        if: matrix.artifact == 'GO-TV-mac-arm64'
+        env:
+          IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          ELECTRON_INSTALL_ARCH: arm64
+          JIOTV_GO_TARGET_ARCH: arm64
+        run: |
+          pnpm install:ecs-runtime
+          pnpm fetch:jiotv-go
+          pnpm build:app
+          node scripts/prepare-ipinfo-token.mjs
+          pnpm exec electron-builder --mac --arm64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
