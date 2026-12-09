@@ -1,0 +1,17 @@
+# Third-party notices
+
+GO TV source code is licensed under the root [MIT license](../LICENSE). That license does not replace the licenses of the projects and services below.
+
+| Component | Purpose | License / terms |
+| --- | --- | --- |
+| Original web UI by Pushkar Jadhao (fortyseven) | Starting point for GO TV's frontend | [MIT](upstream-ui-MIT.txt); original notice retained |
+| [JioTV Go](https://github.com/JioTV-Go/jiotv_go) | Local Jio TV service, version 3.22.0 | [CC BY 4.0](jiotv-go-CC-BY-4.0.txt); unmodified official binary downloaded and SHA-256 verified during packaging |
+| [Castlabs Electron ECS](https://github.com/castlabs/electron-releases) and [Electron](https://www.electronjs.org/) | Desktop runtime and protected playback support | MIT and bundled runtime notices |
+| [hls.js](https://github.com/video-dev/hls.js) | Free TV HLS playback | [Apache 2.0](https://github.com/video-dev/hls.js/blob/master/LICENSE); license copied into app as `HLSJS-LICENSE.txt` |
+| [flag-icons](https://github.com/lipis/flag-icons) | Country flags | [MIT](https://github.com/lipis/flag-icons/blob/main/LICENSE); license copied into app as `FLAG-ICONS-LICENSE.txt` |
+| [saxes](https://github.com/lddubeau/saxes) | XMLTV parsing | ISC |
+| [esbuild](https://github.com/evanw/esbuild), [TypeScript](https://github.com/microsoft/TypeScript), [electron-builder](https://github.com/electron-userland/electron-builder) | Build tools | MIT, Apache 2.0, MIT respectively |
+
+The app fetches channel lists from [AdeelWajid's validated IPTV list](https://github.com/AdeelWajid/iptv_validated_list) and [IPTV-org](https://github.com/iptv-org/iptv) at runtime. IPTV-org's repository is dedicated to the public domain; channel streams can have separate rights and geographic restrictions. The app does not bundle these playlists or streams.
+
+The optional guide fetches data from [IPTV-EPG.org](https://iptv-epg.org/) and [Open-EPG](https://www.open-epg.com/) at runtime. These feeds are not represented here as open-source or licensed for redistribution. [IPinfo](https://ipinfo.io/) provides an optional country lookup service; it is a service credit, not an open-source license claim. GO TV does not bundle a Widevine CDM.

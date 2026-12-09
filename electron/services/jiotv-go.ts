@@ -7,6 +7,8 @@ import path from 'node:path';
 
 const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
 const STARTUP_TIMEOUT_MS = 20_000;
+const STARTUP_ATTEMPTS = 3;
+const RETRY_DELAY_MS = 750;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 export type JioTVServiceStatus = {
@@ -34,6 +36,8 @@ async function canExecute(filePath: string): Promise<boolean> {
 export class JioTVGoService {
   private child: ChildProcessWithoutNullStreams | null = null;
   private stopping = false;
+  private shuttingDown = false;
+  private starting: Promise<void> | null = null;
   private output: string[] = [];
   private status: JioTVServiceStatus = { running: false, ownership: 'stopped', error: null };
 
@@ -41,6 +45,10 @@ export class JioTVGoService {
 
   getStatus(): JioTVServiceStatus {
     return { ...this.status };
+  }
+
+  hasManagedProcess(): boolean {
+    return this.child !== null || this.starting !== null;
   }
 
   async checkHealth(): Promise<boolean> {
@@ -51,7 +59,7 @@ export class JioTVGoService {
       this.status = {
         running: false,
         ownership: this.child ? 'app' : 'stopped',
-        error: this.child ? 'The app-managed JioTV Go service is not responding.' : 'The external JioTV Go service is no longer responding.',
+        error: this.child ? 'The app-managed Jio TV Go service is not responding.' : 'The external Jio TV Go service is no longer responding.',
       };
     }
     return healthy;
@@ -61,6 +69,7 @@ export class JioTVGoService {
     const executableName = process.platform === 'win32' ? 'jiotv_go.exe' : 'jiotv_go';
     const candidates = [
       ...(app.isPackaged ? [path.join(process.resourcesPath, 'jiotv_go', executableName)] : []),
+      ...(!app.isPackaged ? [path.resolve(__dirname, '..', '..', '..', 'build', 'jiotv_go', executableName)] : []),
       process.env.JIOTV_GO_PATH,
       path.join(os.homedir(), '.jiotv_go', 'bin', executableName),
       ...(process.platform === 'darwin' ? ['/opt/homebrew/bin/jiotv_go', '/usr/local/bin/jiotv_go'] : []),
@@ -75,10 +84,14 @@ export class JioTVGoService {
 
   private async serviceResponds(): Promise<boolean> {
     try {
-      const response = await fetch(SERVICE_ORIGIN, { signal: AbortSignal.timeout(1_500) });
-      if (!response.ok) return false;
-      const body = await response.text();
-      return body.includes('JioTV Go');
+      // The home page calls Jio APIs and can stall after Fiber has already
+      // started listening. /dashtime is a local, lightweight v3.22.0 route.
+      const response = await fetch(`${SERVICE_ORIGIN}/dashtime`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(1_500),
+      });
+      if (!response.ok || response.headers.get('server') !== 'JioTV Go') return false;
+      return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(await response.text());
     } catch {
       return false;
     }
@@ -93,27 +106,62 @@ export class JioTVGoService {
   private startupFailure(): string {
     const recentOutput = this.output.slice(-12).join('\n');
     return [
-      'JioTV Go did not become ready at http://127.0.0.1:5001.',
+      'Jio TV Go did not become ready at http://127.0.0.1:5001.',
       recentOutput || 'The service exited or did not produce startup output.',
     ].join('\n\n');
   }
 
   async start(): Promise<void> {
+    if (this.starting) return this.starting;
+    this.starting = this.startWithRetries();
+    try {
+      await this.starting;
+    } finally {
+      this.starting = null;
+    }
+  }
+
+  private async startWithRetries(): Promise<void> {
+    if (this.shuttingDown) throw new Error('Jio TV Go is shutting down.');
     if (await this.serviceResponds()) {
-      this.status = { running: true, ownership: 'external', error: null };
+      this.status = { running: true, ownership: this.child ? 'app' : 'external', error: null };
       return;
     }
 
     const executable = await this.resolveExecutable();
     if (!executable) {
-      throw new Error(
-        'The matching JioTV Go executable was not found. Rebuild the app with its official platform binary, or set JIOTV_GO_PATH to an installed executable.',
-      );
+      throw new Error('The matching Jio TV Go executable was not found. Rebuild the app with its official platform binary, or set JIOTV_GO_PATH to an installed executable.');
     }
 
+    let lastError = 'The service did not respond.';
+    for (let attempt = 1; attempt <= STARTUP_ATTEMPTS; attempt++) {
+      if (this.shuttingDown) throw new Error('Jio TV Go is shutting down.');
+      if (await this.serviceResponds()) {
+        this.status = { running: true, ownership: this.child ? 'app' : 'external', error: null };
+        return;
+      }
+      if (this.child) await this.stop();
+      try {
+        await this.startAttempt(executable);
+        return;
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : String(error);
+        if (this.shuttingDown) throw new Error('Jio TV Go is shutting down.');
+        if (attempt < STARTUP_ATTEMPTS) {
+          await new Promise<void>((resolve) => setTimeout(resolve, RETRY_DELAY_MS * attempt));
+        }
+      }
+    }
+    const message = `Jio TV Go could not start after ${STARTUP_ATTEMPTS} attempts.\n\n${lastError}`;
+    this.status = { running: false, ownership: 'stopped', error: message };
+    throw new Error(message);
+  }
+
+  private async startAttempt(executable: string): Promise<void> {
     this.output = [];
     this.stopping = false;
-    const child = spawn(executable, ['--skip-update-check', 'serve'], {
+    // Explicitly bind to the address that the desktop client checks.
+    const child = spawn(executable, ['--skip-update-check', 'serve', '--host', '127.0.0.1', '--port', '5001'], {
       stdio: 'pipe',
       env: {
         ...process.env,
@@ -134,14 +182,15 @@ export class JioTVGoService {
       this.status = {
         running: false,
         ownership: 'stopped',
-        error: wasExpected ? null : `JioTV Go exited (code ${code ?? 'none'}, signal ${signal ?? 'none'}).`,
+        error: wasExpected ? null : `Jio TV Go exited (code ${code ?? 'none'}, signal ${signal ?? 'none'}).`,
       };
-      if (!wasExpected && hadBeenReady) this.onUnexpectedExit(this.status.error ?? this.startupFailure());
+      if (!wasExpected && hadBeenReady && !this.shuttingDown) this.onUnexpectedExit(this.status.error ?? this.startupFailure());
     });
 
     const deadline = Date.now() + STARTUP_TIMEOUT_MS;
-    while (Date.now() < deadline) {
+    while (Date.now() < deadline && !this.shuttingDown) {
       if (await this.serviceResponds()) {
+        if (child.exitCode !== null || child.signalCode !== null) break;
         this.status = { running: true, ownership: 'app', error: null };
         return;
       }
@@ -153,6 +202,11 @@ export class JioTVGoService {
     await this.stop();
     this.status = { running: false, ownership: 'stopped', error: message };
     throw new Error(message);
+  }
+
+  async shutdown(): Promise<void> {
+    this.shuttingDown = true;
+    await this.stop();
   }
 
   async stop(): Promise<void> {

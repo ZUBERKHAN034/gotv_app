@@ -1,16 +1,28 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopRuntime, PlayerMetrics, VistaarDesktopAPI } from '../shared/contracts';
+import type { DesktopRuntime, PlayerMetrics, GoTvDesktopAPI } from '../shared/contracts';
 
 const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
 
-const api: VistaarDesktopAPI = {
+const api: GoTvDesktopAPI = {
+  detectCountry: () => ipcRenderer.invoke('country:detect'),
   getRuntime: () => ipcRenderer.invoke('desktop:runtime') as Promise<DesktopRuntime>,
   getChannels: () => ipcRenderer.invoke('provider:channels'),
-  getPlayerUrl: (channelId) => ipcRenderer.invoke('provider:player-url', channelId),
+  getEPG: (channelId, offset = 0) => ipcRenderer.invoke('provider:epg', channelId, offset),
+  getFreeEPG: (tvgId, catalogTvgIds, offset = 0) => ipcRenderer.invoke('free-guide:programmes', tvgId, catalogTvgIds, offset),
+  getFreeGuideStatus: () => ipcRenderer.invoke('free-guide:status'),
+  refreshFreeGuides: (catalogTvgIds) => ipcRenderer.invoke('free-guide:refresh', catalogTvgIds),
+  addFreeGuideUrl: (url) => ipcRenderer.invoke('free-guide:add-url', url),
+  chooseFreeGuideFile: () => ipcRenderer.invoke('free-guide:choose-file'),
+  removeFreeGuideSource: (id) => ipcRenderer.invoke('free-guide:remove', id),
+  getPlayerUrl: (channelId, preferredAudioLanguages = []) => ipcRenderer.invoke('provider:player-url', channelId, preferredAudioLanguages),
+  getJioPlayerState: (channelId) => ipcRenderer.invoke('provider:player-state', channelId),
+  controlJioPlayer: (channelId, action, value) => ipcRenderer.invoke('provider:player-control', channelId, action, value),
+  checkPremiumEntitlement: (channelId) => ipcRenderer.invoke('provider:premium-entitlement', channelId),
   sendLoginOtp: (phoneNumber) => ipcRenderer.invoke('desktop:jio-send-otp', phoneNumber),
   verifyLoginOtp: (phoneNumber, otp) => ipcRenderer.invoke('desktop:jio-verify-otp', phoneNumber, otp),
   logoutJio: () => ipcRenderer.invoke('desktop:jio-logout'),
   toggleFullscreen: () => ipcRenderer.invoke('desktop:toggle-fullscreen'),
+  setFullscreen: (enabled) => ipcRenderer.invoke('desktop:set-fullscreen', enabled),
   onServiceState(callback) {
     const listener = (_event: Electron.IpcRendererEvent, state: DesktopRuntime['service']) => callback(state);
     ipcRenderer.on('service-state', listener);
@@ -29,7 +41,12 @@ const api: VistaarDesktopAPI = {
 };
 
 if (process.isMainFrame) {
-  contextBridge.exposeInMainWorld('vistaarDesktop', api);
+  if (process.platform === 'darwin') {
+    const markMacTitlebar = (): void => document.documentElement.classList.add('mac-titlebar');
+    if (document.documentElement) markMacTitlebar();
+    else document.addEventListener('DOMContentLoaded', markMacTitlebar, { once: true });
+  }
+  contextBridge.exposeInMainWorld('goTvDesktop', api);
 } else if (location.origin === SERVICE_ORIGIN) {
   const match = location.pathname.match(/^\/(?:play|mpd|player)\/(\d{1,8})\/?$/);
   if (match) observePlayer(match[1]);

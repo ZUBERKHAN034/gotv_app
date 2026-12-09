@@ -1,20 +1,26 @@
 {
-  "name": "vistaar-tv-desktop",
+  "name": "go-tv-desktop",
   "version": "0.1.0",
-  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZUBERKHAN034/gotv_app.git"
+  },
   "packageManager": "pnpm@12.25.1",
   "main": "dist/electron/main.js",
-  "description": "Vistaar TV desktop app powered by Castlabs ECS and local JioTV Go",
-  "author": "Vistaar TV Desktop Contributors",
+  "description": "GO TV desktop app powered by Castlabs ECS and local JioTV Go",
+  "author": "GO TV Desktop Contributors",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "build:renderer": "node scripts/prepare-vistaar.mjs && node scripts/build-renderer.mjs",
-    "typecheck:renderer": "node scripts/prepare-vistaar.mjs && tsc -p tsconfig.renderer.json",
+    "build:renderer": "node scripts/prepare-go-tv.mjs && node scripts/build-renderer.mjs",
+    "typecheck:renderer": "node scripts/prepare-go-tv.mjs && tsc -p tsconfig.renderer.json",
+    "test:free-guide": "pnpm build && node --test tests/free-guide.test.cjs",
     "build:app": "pnpm build:renderer && tsc -p tsconfig.renderer.json && pnpm build",
     "install:ecs-runtime": "node scripts/install-ecs-runtime.mjs",
     "start": "pnpm install:ecs-runtime && pnpm fetch:jiotv-go && pnpm build:app && electron ./dist/electron/main.js",
     "fetch:jiotv-go": "node scripts/fetch-jiotv-go.mjs",
-    "package:dir": "pnpm install:ecs-runtime && pnpm fetch:jiotv-go && pnpm build:app && electron-builder --dir"
+    "package:dir": "pnpm install:ecs-runtime && pnpm fetch:jiotv-go && pnpm build:app && node scripts/prepare-ipinfo-token.mjs && electron-builder --dir",
+    "package:release": "pnpm install:ecs-runtime && pnpm fetch:jiotv-go && pnpm build:app && node scripts/prepare-ipinfo-token.mjs && electron-builder --publish never"
   },
   "devDependencies": {
     "@types/node": "22.19.1",
@@ -23,5 +29,9 @@
     "esbuild": "0.24.0",
     "hls.js": "1.5.17",
     "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "flag-icons": "7.6.0",
+    "saxes": "6.0.0"
   }
 }

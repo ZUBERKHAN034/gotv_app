@@ -1,0 +1,73 @@
+name: Build and release GO TV
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple Silicon
+            runner: macos-15
+            artifact: GO-TV-mac-arm64
+          - name: macOS Intel
+            runner: macos-15-intel
+            artifact: GO-TV-mac-x64
+          - name: Windows x64
+            runner: windows-2025
+            artifact: GO-TV-windows-x64
+          - name: Linux x64
+            runner: ubuntu-24.04
+            artifact: GO-TV-linux-x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.25.1
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build distributable
+        env:
+          IPINFO_TOKEN: ${{ secrets.IPINFO_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm package:release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            release-go-tv/*.zip
+            release-go-tv/*.exe
+            release-go-tv/*.AppImage
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: GO-TV-*
+          path: release-assets
+          merge-multiple: true
+      - name: Create checksums
+        run: sha256sum release-assets/* > release-assets/SHA256SUMS.txt
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release-assets/* --repo "$GITHUB_REPOSITORY" --title "GO TV $GITHUB_REF_NAME" --generate-notes

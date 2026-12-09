@@ -1,15 +1,24 @@
-import { app, BrowserWindow, components, dialog, ipcMain, Menu, session, type MessageBoxOptions } from 'electron';
+import { app, BrowserWindow, components, dialog, ipcMain, Menu, session, webFrameMain, type MessageBoxOptions } from 'electron';
 import { spawn } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DesktopChannel, DesktopRuntime, PlayerMetrics } from '../shared/contracts';
+import type { DesktopChannel, DesktopProgram, DesktopRuntime, JioPlayerAction, JioPlayerState, PlayerMetrics } from '../shared/contracts';
 import { JioTVGoService } from './services/jiotv-go';
+import { FreeEpgService } from './services/free-epg';
+import { checkPremiumEntitlement } from './services/premium-entitlement';
+import { EMBEDDED_PLAYER_CSS } from './embedded-player-style';
 
 const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
 const JIO_CHANNEL_LOGO_ORIGIN = 'https://jiotv.catchup.cdn.jio.com/dare_images/images/';
-app.setPath('userData', path.join(app.getPath('appData'), 'dev.jiotv.desktop.drm-poc'));
+const APP_ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..', '..');
+const appDataDirectory = app.getPath('appData');
+const userDataDirectory = process.env.GO_TV_PROFILE_DIR
+  ? path.resolve(process.env.GO_TV_PROFILE_DIR)
+  : path.join(appDataDirectory, 'dev.gotv.desktop');
+app.setPath('userData', userDataDirectory);
+const freeEpg = new FreeEpgService(path.join(app.getPath('userData'), 'free-guide'));
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 const isLicensePath = (url: string): boolean => {
   const pathname = new URL(url).pathname;
@@ -17,6 +26,86 @@ const isLicensePath = (url: string): boolean => {
 };
 let mainWindow: BrowserWindow | null = null;
 let startupComplete = false;
+const playerAudioPreferences = new Map<string, string[]>();
+const playerFrames = new Map<string, Electron.WebFrameMain>();
+
+function activePlayerFrame(channelId: string): Electron.WebFrameMain {
+  const frame = playerFrames.get(channelId);
+  if (!frame || frame.isDestroyed()) throw new Error('Player is still opening.');
+  const url = new URL(frame.url);
+  if (url.origin !== SERVICE_ORIGIN || !['mpd', 'play', 'player'].some((route) => url.pathname === `/${route}/${channelId}`)) throw new Error('Player is no longer active.');
+  return frame;
+}
+
+function playerControlScript(action?: JioPlayerAction, value?: number | boolean | string): string {
+  return `(() => {
+    const action = ${JSON.stringify(action ?? '')};
+    const value = ${JSON.stringify(value ?? null)};
+    const video = document.querySelector('video');
+    const flow = window.player;
+    const shaka = video && video.ui && video.ui.getControls && video.ui.getControls().getPlayer();
+    const hls = flow && flow.hls;
+    if (video) {
+      if (action === 'volume') { video.volume = value; if (value > 0) video.muted = false; }
+      if (action === 'mute') video.muted = value;
+      if (action === 'play') {
+        const result = flow && flow.play ? flow.play() : video.play();
+        if (result && result.catch) result.catch(() => {});
+      }
+      if (action === 'pause') { if (flow && flow.pause) flow.pause(); else video.pause(); }
+      if (action === 'aspect') {
+        document.documentElement.style.setProperty('--go-tv-object-fit', value);
+        video.style.setProperty('object-fit', value, 'important');
+      }
+    }
+    if (action === 'quality') {
+      if (hls) hls.nextLevel = value;
+      else if (shaka) {
+        if (value === -1) shaka.configure({ abr: { enabled: true } });
+        else {
+          const tracks = shaka.getVariantTracks();
+          const active = tracks.find((track) => track.active);
+          const match = tracks.find((track) => track.height === value && track.language === (active && active.language)) || tracks.find((track) => track.height === value);
+          if (match) { shaka.configure({ abr: { enabled: false } }); shaka.selectVariantTrack(match, true); }
+        }
+      }
+    }
+    if (action === 'audio') {
+      window.__goTvManualAudio = true;
+      if (hls) { if (flow.asel && flow.asel.set) flow.asel.set(value); else hls.audioTrack = value; }
+      else if (shaka) {
+        const tracks = shaka.getAudioTracks ? shaka.getAudioTracks() : shaka.getVariantTracks();
+        const track = tracks[value];
+        if (track) {
+          if (shaka.getAudioTracks && shaka.selectAudioTrack) shaka.selectAudioTrack(track);
+          else shaka.selectAudioLanguage(track.audioLanguage || track.language);
+        }
+      }
+    }
+    const qualities = hls ? hls.levels.map((level, index) => ({
+      index, label: level.height ? level.height + 'p' : ((level.bitrate || 0) / 1e6).toFixed(1) + ' Mbps',
+      bitrate: level.bitrate || 0, selected: !hls.autoLevelEnabled && hls.currentLevel === index
+    })) : shaka ? Array.from(shaka.getVariantTracks().reduce((map, track) => {
+      if (track.height && (!map.has(track.height) || track.active)) map.set(track.height, {
+        index: track.height, label: track.height + 'p', bitrate: track.bandwidth || 0,
+        selected: !shaka.getConfiguration().abr.enabled && !!track.active
+      });
+      return map;
+    }, new Map()).values()) : [];
+    const audios = hls ? hls.audioTracks.map((track, index) => ({
+      index, label: track.name || track.lang || 'Track ' + (index + 1), language: track.lang || '', selected: hls.audioTrack === index
+    })) : shaka ? Array.from((shaka.getAudioTracks ? shaka.getAudioTracks() : shaka.getVariantTracks()).reduce((map, track, index) => {
+      const language = track.audioLanguage || track.language || '';
+      const label = track.audioLabel || track.label || language || 'Track ' + (index + 1);
+      const key = language + ':' + label;
+      if (!map.has(key) || track.active) map.set(key, { index, label, language, selected: !!track.active });
+      return map;
+    }, new Map()).values()) : [];
+    return { ready: !!video, paused: video ? video.paused : true, muted: video ? video.muted : false,
+      volume: video ? video.volume : 1, autoQuality: hls ? hls.autoLevelEnabled : shaka ? shaka.getConfiguration().abr.enabled : true,
+      qualities, audios };
+  })()`;
+}
 
 type CdmState = {
   ready: boolean;
@@ -26,25 +115,38 @@ type CdmState = {
 
 let cdmState: CdmState = { ready: false, status: null, error: null };
 let isQuitting = false;
-let serviceRecoveryAttempted = false;
+let recoveryPromise: Promise<void> | null = null;
+let unhealthyChecks = 0;
+const recoveryTimes: number[] = [];
 const jioTVService = new JioTVGoService((message) => {
   mainWindow?.webContents.send('service-state', jioTVService.getStatus());
-  if (serviceRecoveryAttempted) {
-    dialog.showErrorBox('JioTV Go stopped', message);
+  recoverService(message, false);
+});
+
+function recoverService(message: string, stopManaged: boolean): void {
+  if (isQuitting || recoveryPromise) return;
+  const now = Date.now();
+  while (recoveryTimes.length && now - recoveryTimes[0] > 120_000) recoveryTimes.shift();
+  if (recoveryTimes.length >= 3) {
+    dialog.showErrorBox('Jio TV Go unavailable', `The local service stopped repeatedly. ${message}`);
     app.quit();
     return;
   }
-  serviceRecoveryAttempted = true;
-  setTimeout(() => {
-    void jioTVService.start().then(() => {
-      mainWindow?.webContents.send('service-state', jioTVService.getStatus());
-    }).catch((error: unknown) => {
-      const detail = error instanceof Error ? error.message : message;
-      dialog.showErrorBox('JioTV Go could not restart', detail);
-      app.quit();
-    });
-  }, 750);
-});
+  recoveryTimes.push(now);
+  recoveryPromise = (async () => {
+    if (stopManaged) await jioTVService.stop();
+    await new Promise<void>((resolve) => setTimeout(resolve, 750));
+    if (isQuitting) return;
+    await jioTVService.start();
+    unhealthyChecks = 0;
+    mainWindow?.webContents.send('service-state', jioTVService.getStatus());
+  })().catch((error: unknown) => {
+    if (isQuitting) return;
+    const detail = error instanceof Error ? error.message : message;
+    dialog.showErrorBox('Jio TV Go could not recover', detail);
+    app.quit();
+  }).finally(() => { recoveryPromise = null; });
+}
 
 function safeStatus(): unknown {
   try {
@@ -87,6 +189,154 @@ function installSubframePolicy(): void {
   });
 }
 
+function audioSelectionScript(preferences: string[], travelxpHdSourceMapping: boolean): string {
+  return `(() => new Promise((resolve) => {
+    const preferred = ${JSON.stringify(preferences)};
+    const travelxpHdSourceMapping = ${JSON.stringify(travelxpHdSourceMapping)};
+    const aliases = { hi: ['hi', 'hin', 'hindi'], en: ['en', 'eng', 'english'], mr: ['mr', 'mar', 'marathi'], pa: ['pa', 'pan', 'pun', 'punjabi'], ur: ['ur', 'urd', 'urdu'], bn: ['bn', 'ben', 'bengali'], ml: ['ml', 'mal', 'malayalam'], ta: ['ta', 'tam', 'tamil'], te: ['te', 'tel', 'telugu'], gu: ['gu', 'guj', 'gujarati'], or: ['or', 'ori', 'odia', 'oriya'], bho: ['bho', 'bhojpuri'], kn: ['kn', 'kan', 'kannada'], as: ['as', 'asm', 'assamese'], ne: ['ne', 'nep', 'nepali'], fr: ['fr', 'fra', 'fre', 'french'] };
+    const normalize = (value) => String(value || '').toLowerCase().split(/[-_]/)[0].replace(/[^a-z]/g, '');
+    let attempts = 0;
+    let playerRef = null;
+    let lastRequest = '';
+    let lastRequestAt = 0;
+    let userSelectedAudio = false;
+    let timer = 0;
+    const finish = (result) => {
+      if (timer) clearInterval(timer);
+      if (playerRef && typeof playerRef.removeEventListener === 'function') {
+        playerRef.removeEventListener('trackschanged', apply);
+        playerRef.removeEventListener('audiotrackschanged', apply);
+      }
+      resolve(result);
+    };
+    const matches = (value, language) => {
+      const normalized = normalize(value);
+      return (aliases[language] || [language]).some((key) => normalized === key || normalized.startsWith(key));
+    };
+    // Keep the Jio player labels as supplied. Any menu click is user
+    // intent, so stop the preferred-track watcher and let Shaka handle it.
+    if (!window.__goTvAudioClickFix) {
+      window.__goTvAudioClickFix = true;
+      document.addEventListener('click', (event) => {
+        const button = event.target && event.target.closest && event.target.closest('.shaka-audio-languages button');
+        if (!button) return;
+        userSelectedAudio = true;
+        finish({ applied: true, manual: true, language: 'player-menu' });
+      }, true);
+    }
+    const apply = () => {
+      if (userSelectedAudio || window.__goTvManualAudio) return;
+      const flow = window.player;
+      const hls = flow && flow.hls;
+      if (hls && hls.audioTracks && hls.audioTracks.length) {
+        for (const language of preferred) {
+          const tracks = hls.audioTracks;
+          const byLanguage = tracks.findIndex((track) => matches(track.lang || track.language, language));
+          const byName = tracks.findIndex((track) => matches(track.name, language));
+          const selected = byLanguage >= 0 ? byLanguage : byName;
+          if (selected < 0) continue;
+          if (hls.audioTrack === selected) { finish({ applied: true, language, selected }); return; }
+          if (lastRequest === language && Date.now() - lastRequestAt < 1_000) return;
+          try {
+            if (flow.asel && typeof flow.asel.set === 'function') flow.asel.set(selected);
+            else hls.audioTrack = selected;
+            lastRequest = language;
+            lastRequestAt = Date.now();
+            return;
+          } catch { /* wait for Flowplayer's audio tracks to finish loading */ }
+        }
+        return;
+      }
+      const video = document.getElementById('jiotv_go_player');
+      const player = video && video.ui && video.ui.getControls && video.ui.getControls().getPlayer();
+      if (!player) return;
+      if (player !== playerRef) {
+        playerRef = player;
+        if (typeof player.addEventListener === 'function') {
+          player.addEventListener('trackschanged', apply);
+          player.addEventListener('audiotrackschanged', apply);
+        }
+        if (preferred[0] && typeof player.configure === 'function') {
+          try {
+            const accepted = player.configure({ preferredAudioLanguage: preferred[0] });
+            if (accepted === false) player.configure({ preferredAudio: [{ language: preferred[0], role: '', label: '', channelCount: 0, spatialAudio: false }] });
+          } catch {
+            try { player.configure({ preferredAudio: [{ language: preferred[0], role: '', label: '', channelCount: 0, spatialAudio: false }] }); } catch { /* track selection below remains authoritative */ }
+          }
+        }
+      }
+      const audioTracks = player.getAudioTracks ? player.getAudioTracks() : [];
+      const variants = player.getVariantTracks ? player.getVariantTracks() : [];
+      for (const language of preferred) {
+        const audioTrack = audioTracks.find((candidate) => matches(candidate.language, language) || (!travelxpHdSourceMapping && matches(candidate.label, language)));
+        const variant = variants.find((candidate) => matches(candidate.audioLanguage || candidate.language, language) || (!travelxpHdSourceMapping && matches(candidate.audioLabel, language)));
+        const active = audioTrack ? audioTrack.active : variant && variant.active;
+        if (active) { finish({ applied: true, language, selected: audioTrack && audioTrack.language || variant && (variant.audioLanguage || variant.language) || '' }); return; }
+        if (!audioTrack && !variant) continue;
+        if (lastRequest === language && Date.now() - lastRequestAt < 1_000) return;
+        try {
+          if (travelxpHdSourceMapping && typeof player.selectAudioLanguage === 'function') player.selectAudioLanguage(language);
+          else if (audioTrack && typeof player.selectAudioTrack === 'function') player.selectAudioTrack(audioTrack);
+          else if (typeof player.selectAudioLanguage === 'function') player.selectAudioLanguage((audioTrack && audioTrack.language) || variant.audioLanguage || variant.language);
+          else if (variant && typeof player.selectVariantTrack === 'function') player.selectVariantTrack(variant, true, 0);
+          lastRequest = language;
+          lastRequestAt = Date.now();
+          return;
+        } catch { /* leave Shaka's own selected track intact */ }
+      }
+    };
+    timer = setInterval(() => {
+      apply();
+      if (++attempts >= 240) finish({ applied: false });
+    }, 250);
+    apply();
+  }))()`;
+}
+
+function playbackMonitorScript(channelId: string): string {
+  return `(() => new Promise((resolve) => {
+    let attempts = 0;
+    let video = null;
+    let observedVideo = null;
+    let settled = false;
+    const snapshot = (state) => {
+      const quality = video && video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+      const audioBytes = video && typeof video.webkitAudioDecodedByteCount === 'number' ? video.webkitAudioDecodedByteCount : null;
+      return {
+        channelId: ${JSON.stringify(channelId)}, state,
+        readyState: video ? video.readyState : 0,
+        width: video ? video.videoWidth : 0,
+        height: video ? video.videoHeight : 0,
+        decodedFrames: quality ? quality.totalVideoFrames : null,
+        decodedAudioBytes: audioBytes,
+        muted: !!(video && video.muted), volume: video ? video.volume : 0,
+        mediaError: video && video.error ? video.error.code : null
+      };
+    };
+    const finish = (state) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(timer);
+      resolve(snapshot(state));
+    };
+    const attach = () => {
+      video = document.getElementById('jiotv_go_player');
+      if (video) {
+        if (video !== observedVideo) {
+          observedVideo = video;
+          video.addEventListener('playing', () => finish('playing'), { once: true });
+          video.addEventListener('error', () => finish('error'), { once: true });
+        }
+        if (video.error) { finish('error'); return; }
+        if (!video.paused && video.readyState >= 3) { finish('playing'); return; }
+      }
+      if (++attempts >= 240) finish('loading');
+    };
+    const timer = setInterval(attach, 250);
+    attach();
+  }))()`;
+}
+
 function createWindow(): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -96,7 +346,8 @@ function createWindow(): void {
   }
 
   const window = new BrowserWindow({
-    title: 'Vistaar TV',
+    title: 'GO TV',
+    titleBarStyle: process.platform === 'darwin' ? 'hidden' : 'default',
     width: 1600,
     height: 1000,
     minWidth: 1100,
@@ -116,12 +367,44 @@ function createWindow(): void {
   });
 
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('did-frame-finish-load', (_event, isMainFrame, frameProcessId, frameRoutingId) => {
+    if (isMainFrame) return;
+    const frame = webFrameMain.fromId(frameProcessId, frameRoutingId);
+    if (!frame || frame.isDestroyed()) return;
+    try {
+      const frameUrl = new URL(frame.url);
+      const match = frameUrl.origin === SERVICE_ORIGIN && frameUrl.pathname.match(/^\/(?:mpd|play|player)\/(\d{1,8})\/?$/);
+      if (!match) return;
+      const channelId = match[1];
+      playerFrames.set(channelId, frame);
+      // Reapply after load so the native player stays hidden even if subframe
+      // preload injection was skipped.
+      void frame.executeJavaScript(`(() => {
+        let style = document.getElementById('go-tv-embedded-style');
+        if (!style) { style = document.createElement('style'); style.id = 'go-tv-embedded-style'; (document.head || document.documentElement).appendChild(style); }
+        style.textContent = ${JSON.stringify(EMBEDDED_PLAYER_CSS)};
+      })()`).catch(() => undefined);
+      const preferences = playerAudioPreferences.get(channelId) ?? [];
+      if (preferences.length) {
+        void frame.executeJavaScript(audioSelectionScript(preferences, channelId === '164' || channelId === '562')).then((result) => {
+          console.info('[player-audio]', channelId, result);
+        }).catch((error: unknown) => {
+          console.error('[player-audio] injection failed', channelId, error instanceof Error ? error.message : 'unknown error');
+        });
+      }
+      void frame.executeJavaScript(playbackMonitorScript(channelId)).then((metrics) => {
+        if (mainWindow && !mainWindow.isDestroyed() && metrics && typeof metrics === 'object') {
+          mainWindow.webContents.send('player:metrics', metrics);
+        }
+      }).catch(() => undefined);
+    } catch { /* the player frame may navigate again while it is being inspected */ }
+  });
   window.webContents.on('will-navigate', (event, target) => {
     try {
-      if (fileURLToPath(target) !== path.join(app.getAppPath(), 'renderer', 'index.html')) event.preventDefault();
+      if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', 'index.html')) event.preventDefault();
     } catch { event.preventDefault(); }
   });
-  void window.loadFile(path.join(app.getAppPath(), 'renderer', 'index.html'));
+  void window.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'));
   window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
 }
 
@@ -143,9 +426,9 @@ async function uninstallPackagedApp(): Promise<void> {
     buttons: ['Cancel', 'Uninstall'],
     defaultId: 0,
     cancelId: 0,
-    title: 'Uninstall Vistaar TV',
-    message: 'Remove Vistaar TV and its local data?',
-    detail: 'This deletes the app bundle, JioTV Go saved credentials, settings, cookies, and the local Widevine component cache. It cannot be undone.',
+    title: 'Uninstall GO TV',
+    message: 'Remove GO TV and its local data?',
+    detail: 'This deletes the app bundle, Jio TV Go saved credentials, settings, cookies, and the local Widevine component cache. It cannot be undone.',
   };
   const choice = mainWindow
     ? await dialog.showMessageBox(mainWindow, options)
@@ -177,12 +460,12 @@ async function uninstallPackagedApp(): Promise<void> {
 function installApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
-      label: process.platform === 'darwin' ? app.name : 'Vistaar TV',
+      label: process.platform === 'darwin' ? app.name : 'GO TV',
       submenu: [
         { role: 'about' },
         ...(process.platform === 'darwin' ? [
           { type: 'separator' as const },
-          { label: 'Uninstall Vistaar TV…', enabled: app.isPackaged, click: () => { void uninstallPackagedApp(); } },
+          { label: 'Uninstall GO TV…', enabled: app.isPackaged, click: () => { void uninstallPackagedApp(); } },
           { type: 'separator' as const },
         ] : []),
         { role: 'quit' as const },
@@ -240,7 +523,72 @@ function safeLogo(value: unknown): string {
   } catch { return ''; }
 }
 
+function safeProgrammePoster(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  // JioTV Go's poster proxy accepts exactly a date and a filename.
+  const match = value.match(/^([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+)$/);
+  if (!match || match[2] === '.' || match[2] === '..') return undefined;
+  return `${SERVICE_ORIGIN}/jtvposter/${match[1]}/${match[2]}`;
+}
+
+function epochMilliseconds(value: unknown): number {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return 0;
+  return number < 1e11 ? number * 1000 : number;
+}
+
 ipcMain.handle('desktop:runtime', runtimeInfo);
+function trustedMainFrame(event: Electron.IpcMainInvokeEvent): boolean {
+  return !!mainWindow && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+}
+ipcMain.handle('country:detect', async (event): Promise<string | null> => {
+  if (!trustedMainFrame(event)) throw new Error('Untrusted country request');
+  let token = process.env.GO_TV_IPINFO_TOKEN || '';
+  if (!token) {
+    try { token = (await readFile(path.join(userDataDirectory, 'ipinfo-token'), 'utf8')).trim(); }
+    catch { /* use the build token when no local override is configured */ }
+  }
+  if (!token && app.isPackaged) {
+    try { token = (await readFile(path.join(process.resourcesPath, 'ipinfo-token'), 'utf8')).trim(); }
+    catch { return null; }
+  }
+  if (!/^[a-z0-9]{8,128}$/i.test(token)) return null;
+  try {
+    const response = await fetch('https://api.ipinfo.io/lite/me', {
+      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) return null;
+    const data: unknown = await response.json();
+    const code = (data as { country_code?: unknown })?.country_code;
+    return typeof code === 'string' && /^[A-Z]{2}$/.test(code) ? code.toLowerCase() : null;
+  } catch { return null; }
+});
+ipcMain.handle('free-guide:status', (event) => {
+  if (!trustedMainFrame(event)) throw new Error('Untrusted guide request');
+  return freeEpg.status();
+});
+ipcMain.handle('free-guide:refresh', (event, catalogIds: unknown) => {
+  if (!trustedMainFrame(event)) throw new Error('Untrusted guide request');
+  return freeEpg.refresh(catalogIds);
+});
+ipcMain.handle('free-guide:add-url', (event, url: unknown) => {
+  if (!trustedMainFrame(event) || typeof url !== 'string') throw new Error('Invalid guide request');
+  return freeEpg.addUrl(url);
+});
+ipcMain.handle('free-guide:choose-file', async (event) => {
+  if (!trustedMainFrame(event) || !mainWindow) throw new Error('Untrusted guide request');
+  const result = await dialog.showOpenDialog(mainWindow, { title: 'Choose XMLTV guide', properties: ['openFile'], filters: [{ name: 'XMLTV', extensions: ['xml', 'gz'] }] });
+  if (result.canceled || !result.filePaths[0]) return null;
+  return freeEpg.addFile(result.filePaths[0]);
+});
+ipcMain.handle('free-guide:remove', (event, id: unknown) => {
+  if (!trustedMainFrame(event) || typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) throw new Error('Invalid guide request');
+  return freeEpg.remove(id);
+});
+ipcMain.handle('free-guide:programmes', (event, tvgId: unknown, catalogIds: unknown, offset: unknown): Promise<DesktopProgram[]> => {
+  if (!trustedMainFrame(event) || typeof tvgId !== 'string') throw new Error('Invalid guide request');
+  return freeEpg.programmes(tvgId, catalogIds, offset === undefined ? 0 : Number(offset));
+});
 ipcMain.on('player:metrics', (event, value: unknown) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return;
   if (!event.senderFrame) return;
@@ -268,7 +616,7 @@ ipcMain.on('player:metrics', (event, value: unknown) => {
 });
 ipcMain.handle('provider:channels', async (): Promise<DesktopChannel[]> => {
   const response = await fetch(`${SERVICE_ORIGIN}/channels`, { signal: AbortSignal.timeout(12_000) });
-  if (!response.ok) throw new Error(`JioTV Go channel request failed (HTTP ${response.status})`);
+  if (!response.ok) throw new Error(`Jio TV Go channel request failed (HTTP ${response.status})`);
   const rows = channelRows(await response.json());
   return rows.flatMap((value, index) => {
     if (!value || typeof value !== 'object') return [];
@@ -290,10 +638,63 @@ ipcMain.handle('provider:channels', async (): Promise<DesktopChannel[]> => {
     }];
   });
 });
-ipcMain.handle('provider:player-url', (_event, channelId: unknown) => {
+ipcMain.handle('provider:epg', async (event, channelId: unknown, offset: unknown): Promise<DesktopProgram[]> => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('Guide requests are only available to the GO TV window.');
+  }
   if (typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid channel identifier');
+  if (!Number.isInteger(offset) || Number(offset) < -1 || Number(offset) > 6) throw new Error('Invalid guide day');
+  const response = await fetch(`${SERVICE_ORIGIN}/epg/${channelId}/${offset}`, { signal: AbortSignal.timeout(12_000) });
+  if (!response.ok) throw new Error(`Jio TV Go guide request failed (HTTP ${response.status})`);
+  const body: unknown = await response.json();
+  const rows = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>).epg : undefined;
+  if (!Array.isArray(rows)) return [];
+  return rows.slice(0, 300).flatMap((value, index): DesktopProgram[] => {
+    if (!value || typeof value !== 'object') return [];
+    const raw = value as Record<string, unknown>;
+    const start = epochMilliseconds(raw.startEpoch);
+    const end = epochMilliseconds(raw.endEpoch);
+    if (!start || end <= start) return [];
+    const poster = safeProgrammePoster(raw.episodePoster) ?? safeProgrammePoster(raw.episodeThumbnail);
+    return [{
+      srno: Number.isSafeInteger(Number(raw.srno)) ? Number(raw.srno) : index,
+      title: typeof raw.showname === 'string' ? raw.showname.slice(0, 200) : '',
+      showtime: typeof raw.showtime === 'string' ? raw.showtime.slice(0, 40) : '',
+      start,
+      end,
+      desc: typeof raw.description === 'string' ? raw.description.slice(0, 3000) : '',
+      ...(poster ? { poster } : {}),
+    }];
+  }).sort((a, b) => a.start - b.start);
+});
+ipcMain.handle('provider:premium-entitlement', (event, channelId: unknown) => {
+  if (!trustedMainFrame(event) || typeof channelId !== 'string') throw new Error('Invalid entitlement request');
+  return checkPremiumEntitlement(channelId, SERVICE_ORIGIN);
+});
+ipcMain.handle('provider:player-url', (event, channelId: unknown, preferredAudioLanguages: unknown) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('Player URL requests are only available to the GO TV window.');
+  }
+  if (typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid channel identifier');
+  const languages = Array.isArray(preferredAudioLanguages)
+    ? preferredAudioLanguages.filter((value): value is string => typeof value === 'string' && /^[a-z]{2,3}$/i.test(value)).map((value) => value.toLowerCase()).slice(0, 16)
+    : [];
+  playerAudioPreferences.set(channelId, Array.from(new Set(languages)));
   // The standalone player route avoids embedding JioTV Go's full web interface.
   return `${SERVICE_ORIGIN}/mpd/${channelId}`;
+});
+ipcMain.handle('provider:player-state', async (event, channelId: unknown): Promise<JioPlayerState> => {
+  if (!trustedMainFrame(event) || typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid player request');
+  return activePlayerFrame(channelId).executeJavaScript(playerControlScript()) as Promise<JioPlayerState>;
+});
+ipcMain.handle('provider:player-control', async (event, channelId: unknown, action: unknown, value: unknown): Promise<JioPlayerState> => {
+  if (!trustedMainFrame(event) || typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid player request');
+  if (!['play', 'pause', 'volume', 'mute', 'quality', 'audio', 'aspect'].includes(String(action))) throw new Error('Invalid player action');
+  if (action === 'volume' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1)) throw new Error('Invalid volume');
+  if (action === 'mute' && typeof value !== 'boolean') throw new Error('Invalid mute state');
+  if ((action === 'quality' || action === 'audio') && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < -1 || value > 4320)) throw new Error('Invalid track');
+  if (action === 'aspect' && !['contain', 'cover', 'fill'].includes(String(value))) throw new Error('Invalid aspect');
+  return activePlayerFrame(channelId).executeJavaScript(playerControlScript(action as JioPlayerAction, value as number | boolean | string)) as Promise<JioPlayerState>;
 });
 ipcMain.handle('desktop:jio-send-otp', async (_event, phoneNumber: unknown) => {
   if (typeof phoneNumber !== 'string' || !/^\d{10}$/.test(phoneNumber)) throw new Error('Enter a valid 10-digit Jio mobile number.');
@@ -332,6 +733,12 @@ ipcMain.handle('desktop:toggle-fullscreen', () => {
   mainWindow.setFullScreen(next);
   return next;
 });
+ipcMain.handle('desktop:set-fullscreen', (event, enabled: unknown) => {
+  if (!trustedMainFrame(event) || typeof enabled !== 'boolean') throw new Error('Invalid full-screen request');
+  if (!mainWindow) return false;
+  mainWindow.setFullScreen(enabled);
+  return enabled;
+});
 
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) { app.quit(); return; }
@@ -366,16 +773,22 @@ app.whenReady().then(async () => {
     startupComplete = true;
     createWindow();
     const healthPoll = setInterval(() => {
-      void jioTVService.checkHealth().then(() => {
+      if (isQuitting || recoveryPromise) return;
+      void jioTVService.checkHealth().then((healthy) => {
         mainWindow?.webContents.send('service-state', jioTVService.getStatus());
+        if (healthy) { unhealthyChecks = 0; return; }
+        if (++unhealthyChecks < 3) return;
+        unhealthyChecks = 0;
+        recoverService('The local service stopped responding.', jioTVService.getStatus().ownership === 'app');
       });
     }, 5_000);
     healthPoll.unref();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const dialog = await import('electron').then(({ dialog }) => dialog);
-    dialog.showErrorBox('JioTV Go unavailable', message);
-    app.quit();
+    if (!isQuitting) {
+      dialog.showErrorBox('Jio TV Go unavailable', message);
+      app.quit();
+    }
   }
 });
 
@@ -397,8 +810,9 @@ app.on('activate', () => {
 
 app.on('before-quit', (event) => {
   mainWindow = null;
-  if (isQuitting || jioTVService.getStatus().ownership !== 'app') return;
-  event.preventDefault();
+  if (isQuitting) return;
   isQuitting = true;
-  void jioTVService.stop().finally(() => app.quit());
+  if (!jioTVService.hasManagedProcess() && !recoveryPromise) return;
+  event.preventDefault();
+  void jioTVService.shutdown().finally(() => app.quit());
 });

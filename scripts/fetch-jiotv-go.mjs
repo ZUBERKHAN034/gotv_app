@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,5 +62,6 @@ await writeFile(path.join(outputDirectory, 'NOTICE.txt'), [
   'Confirm the release executable is covered by the same license and retain required attribution before redistribution.',
   '',
 ].join('\n'));
+await copyFile(path.join(projectRoot, 'licenses', 'jiotv-go-CC-BY-4.0.txt'), path.join(outputDirectory, 'LICENSE.txt'));
 
 console.log(`Prepared official JioTV Go ${version} for ${key}; SHA-256 verified (${digest}).`);

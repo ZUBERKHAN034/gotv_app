@@ -1,68 +1,38 @@
-# Vistaar TV Desktop
+# GO TV
 
-An Apple Silicon macOS desktop port of [Vistaar](https://github.com/fortysev-en/vistaar), built on the existing Castlabs Electron for Content Security (ECS) and local JioTV Go prototype. The app keeps Vistaar's TypeScript interface and uses JioTV Go for Jio sign-in, channel data, and protected playback.
+GO TV is an open-source desktop app for browsing and watching Free TV and, in India, Jio TV. It combines a single player, channel search, favourites, programme guides, country selection, and a local Jio TV account flow. The app runs on macOS, Windows, and Linux through Castlabs Electron ECS.
 
-This is an experimental development build. A DRM playback success in the earlier ECS prototype does not mean that the Vistaar integration or this package has passed playback testing. See [the DRM test report](docs/DRM_TEST_RESULTS.md) and [desktop integration checklist](docs/VISTAAR_DESKTOP_ARCHITECTURE.md).
+## Download
 
-## Runtime design
+Download the latest build from [GitHub Releases](https://github.com/ZUBERKHAN034/gotv_app/releases). Releases contain a macOS ZIP for Apple Silicon and Intel, a portable Windows EXE, and a Linux AppImage. The current builds are unsigned. macOS may require opening the extracted app through **Open** in Finder; on Linux, mark the AppImage executable before running it. Windows and Linux builds are automated, but playback and DRM behavior on those platforms still need real-device validation.
 
-- ECS is pinned to `45.2.1+wvcus`; do not replace it with stock Electron without a separately tested DRM migration.
-- `vendor/vistaar` is the clean upstream clone used as the source baseline. `scripts/prepare-vistaar.mjs` copies its `web/src` UI into the generated `renderer/` tree, then overlays narrow desktop adapters under `desktop/renderer-overrides/`.
+On first launch, choose your country. GO TV suggests a country through IPinfo Lite when available and defaults to India if lookup fails. Jio TV appears only for India. The Free TV playlist starts with a validated list for the selected country and falls back to IPTV-org if that list cannot load. You can switch sources or use a custom playlist in **Settings → Free TV**. Jio TV requires your own eligible account; connect it under **Settings → Jio TV**.
 
-### Desktop controls
+## Build from source
 
-- Use the mouse or trackpad to point at and click controls; interactive items show a subtle hover outline.
-- Move the pointer without moving keyboard focus. Use the mouse wheel or two-finger trackpad gesture to scroll content itself, including the home feed and virtualized channel lists.
-- Use the four arrow keys to move spatial keyboard focus and Enter to activate the focused item.
-- Escape returns to the previous screen. TV-style hold-to-reorder behavior is disabled in the desktop build.
-- Vistaar provides browsing, category/language filters, search, favorites, recent channels, preferences, guide UI, and free M3U playback.
-- Electron main starts and monitors the local JioTV Go executable. A fixed preload API exposes sanitized catalogue models, validated player routes, OTP send/verify status, account disconnect, runtime diagnostics, and fullscreen.
-- Sign-in and account screens use Vistaar's own interface. The local service handles OTP verification and retains credentials; playback uses its standalone player route inside Vistaar's player screen. Free M3U streams use Vistaar's own player.
-- The JioTV Go EPG response contract is not yet verified for the bundled release; the adapted guide therefore has no Jio programme data at this stage.
-
-## Requirements
-
-- macOS on Apple Silicon for the validated ECS target.
-- Node.js 22 and pnpm.
-- The repository checkout must include the Vistaar source at `vendor/vistaar` (currently pinned to commit `29f7d6c27310f9f232edfdca2b22c3c5a84a4c3e`).
-- `pnpm start` and `pnpm package:dir` download the pinned official JioTV Go macOS ARM64 release and verify its SHA-256. The app can also use `JIOTV_GO_PATH`, an installed executable, or a pre-existing JioTV Go service on port `5001`.
-
-## Development
+Install Node.js 22 and pnpm 12.25.1, then run:
 
 ```sh
-pnpm install
-pnpm build:app
+pnpm install --frozen-lockfile
 pnpm start
 ```
 
-`pnpm install` uses a `pnpm-workspace.yaml` supply-chain exception for the pinned Castlabs dependency graph, which includes a GitHub-hosted Electron node-gyp fork. The lockfile pins that source. The build policy approves only esbuild's install step and denies the unrelated Windows installer build script on this macOS-first project. The renderer is generated from the local Vistaar clone for each build; do not edit the generated `renderer/` directory.
+`pnpm start` downloads the pinned JioTV Go 3.22.0 executable for your platform, checks its SHA-256, builds GO TV, and launches it. The maintained UI is in `src/renderer` and `src/renderer-assets`; `renderer/`, `dist/`, and `release-go-tv/` are generated.
 
-On first run, the local streaming service starts if no compatible service is already listening. Open **Settings → Account → Sign in to Jio** and complete the OTP flow in Vistaar. The app-managed service shuts down when the app exits; an already-running service is reused and left alone.
+Create a distributable for your current platform with `pnpm package:release`, or an unpacked app with `pnpm package:dir`. The packaging scripts fetch the matching Castlabs Electron runtime and JioTV Go binary. The release workflow in [`.github/workflows/release.yml`](.github/workflows/release.yml) builds all four release targets on GitHub runners, uploads build artifacts for manual runs, and publishes a GitHub Release when a `v*` tag is pushed.
 
-## Apple Silicon package
+## Country lookup token
 
-```sh
-pnpm package:dir
-```
+Country lookup is optional. A local build can use `GO_TV_IPINFO_TOKEN` or a token file in Electron user data. Release builds read the `IPINFO_TOKEN` GitHub Actions secret through `scripts/prepare-ipinfo-token.mjs`. The token is excluded from git and copied into the packaged app at build time. **A token embedded in a public download can be extracted**, even though GitHub hides the repository secret in Actions. Use a token intended for public client distribution and rotate it if needed. Without a working token, the country picker remains usable with India preselected.
 
-This fetches the official JioTV Go macOS ARM64 release, verifies the pinned SHA-256, builds the UI/main process, and creates a local `.app` directory package. It is not code-signed or notarized. Do not publish it as a production app until ECS/EVS VMP signing, Apple Developer ID signing, hardened runtime/library validation, notarization, clean install/upgrade, and packaged DRM playback have been validated.
+## Credits and licenses
 
-## Security and scope
+GO TV's own source is [MIT licensed](LICENSE): you may use, copy, modify, distribute, and sell it under the MIT notice terms. Third-party code, binaries, flags, playlists, guide data, and services keep their own licenses or terms. See [third-party notices](licenses/THIRD_PARTY_NOTICES.md) and [frontend source provenance](docs/UPSTREAM_SOURCE.md).
 
-- Renderer Node integration is disabled; context isolation and Chromium sandboxing are enabled.
-- IPC methods are fixed and typed. Renderer code cannot start processes, read files, or request arbitrary local service URLs.
-- Jio account tokens, stream URLs, and DRM payloads are not returned to Vistaar UI or written to diagnostics.
-- No Widevine CDM is downloaded or copied by this app. ECS's authorized component updater remains responsible for its provisioned CDM.
-- The Jio Go binary is stored under Electron user data for app-managed credentials/configuration. Closing the app stops only the child process it started.
-- Do not interpret catalogue response success, EME exposure, MediaKeys creation, or a player iframe load as proof that a channel played. The port still needs actual decoded audio/video validation in the packaged Vistaar app.
+- The original MIT-licensed frontend was created by **Pushkar Jadhao (fortyseven)**. Its copyright notice is retained in [`licenses/upstream-ui-MIT.txt`](licenses/upstream-ui-MIT.txt).
+- [JioTV Go](https://github.com/JioTV-Go/jiotv_go) supplies the local Jio TV service. Its upstream license is CC BY 4.0; the official binary and attribution notice are included in packaged builds.
+- [Castlabs Electron ECS](https://github.com/castlabs/electron-releases), [Electron](https://www.electronjs.org/), [hls.js](https://github.com/video-dev/hls.js), [flag-icons](https://github.com/lipis/flag-icons), and [saxes](https://github.com/lddubeau/saxes) power the runtime, streaming, flags, and XML parsing.
+- [esbuild](https://github.com/evanw/esbuild), [TypeScript](https://github.com/microsoft/TypeScript), and [electron-builder](https://github.com/electron-userland/electron-builder) support development and packaging.
+- [AdeelWajid's validated list](https://github.com/AdeelWajid/iptv_validated_list) and [IPTV-org](https://github.com/iptv-org/iptv) provide Free TV playlist sources. [IPTV-EPG.org](https://iptv-epg.org/) and [Open-EPG](https://www.open-epg.com/) provide optional guide feeds. [IPinfo](https://ipinfo.io/) supplies optional country lookup. These playlists and guide feeds are fetched at runtime; their channel streams and programme data are not covered by GO TV's MIT license.
 
-## Project documents
-
-- [DRM feasibility](docs/DRM_FEASIBILITY.md)
-- [DRM playback evidence](docs/DRM_TEST_RESULTS.md)
-- [Vistaar desktop architecture and checklist](docs/VISTAAR_DESKTOP_ARCHITECTURE.md)
-- [Windows/Linux porting notes](docs/PORTING_NOTES.md)
-
-## Upstream licenses
-
-Vistaar's MIT license is included in the packaged app. JioTV Go's current repository states CC BY 4.0; its binary notice records the upstream attribution and asks distributors to verify the asset's coverage. Retain those notices before redistributing. This project does not include or redistribute a Widevine CDM.
+GO TV does not bundle a Widevine CDM. Playback availability depends on the source, location, and account permissions. More detail is in the [Free TV source notes](docs/FREE_TV_SOURCE_STRATEGY.md), [guide notes](docs/FREE_TV_GUIDE.md), and [desktop architecture](docs/GO_TV_DESKTOP_ARCHITECTURE.md).

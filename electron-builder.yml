@@ -1,7 +1,7 @@
-appId: dev.fortyseven.vistaar-tv
-productName: Vistaar TV
+appId: dev.gotv.desktop
+productName: GO TV
 directories:
-  output: release-vistaar-final
+  output: release-go-tv
   buildResources: build
 files:
   - dist/**
@@ -9,17 +9,34 @@ files:
   - renderer/index.html
   - renderer/theme.css
   - renderer/desktop.css
-  - renderer/Vistaar-LICENSE.txt
+  - renderer/go-tv-icon.svg
+  - renderer/UPSTREAM-LICENSE.txt
+  - renderer/GO-TV-LICENSE.txt
+  - renderer/FLAG-ICONS-LICENSE.txt
+  - renderer/HLSJS-LICENSE.txt
+  - renderer/THIRD-PARTY-NOTICES.md
+  - renderer/flags/**
   - package.json
 extraResources:
   - from: build/jiotv_go
     to: jiotv_go
+  - from: build/ipinfo-token
+    to: ipinfo-token
 asar: false
 mac:
-  icon: build/vistaar-icon.png
+  icon: build/go-tv-icon.png
   target:
-    - dir
+    - zip
   category: public.app-category.video
   identity: null
   hardenedRuntime: false
+win:
+  icon: build/go-tv-icon.png
+  target:
+    - portable
+linux:
+  icon: build/go-tv-icon.png
+  category: AudioVideo
+  target:
+    - AppImage
 electronDist: node_modules/electron/dist

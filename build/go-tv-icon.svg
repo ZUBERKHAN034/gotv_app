@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="base" x2="1" y2="1">
+      <stop stop-color="#152f50"/>
+      <stop offset="1" stop-color="#070b13"/>
+    </linearGradient>
+    <linearGradient id="blue" x2="1" y2="1">
+      <stop stop-color="#85c8ff"/>
+      <stop offset="1" stop-color="#347de6"/>
+    </linearGradient>
+  </defs>
+  <rect x="40" y="40" width="944" height="944" rx="224" fill="url(#base)"/>
+  <rect x="54" y="54" width="916" height="916" rx="210" fill="none" stroke="#ffffff" stroke-opacity=".1" stroke-width="3"/>
+  <text x="512" y="555" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="390" letter-spacing="-35" fill="#f6f9ff">GO</text>
+  <rect x="310" y="663" width="404" height="130" rx="65" fill="url(#blue)"/>
+  <text x="512" y="755" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="95" letter-spacing="17" fill="#07111e">TV</text>
+</svg>
