@@ -126,7 +126,6 @@ html.desktop-ui{--edge:clamp(28px,4.5vw,96px);--settings-rail:clamp(300px,31vw,5
 html.desktop-ui body,html.desktop-ui #app,html.desktop-ui .screen{width:100%;height:100%}
 html.desktop-ui .homebg,html.desktop-ui .hscroll,html.desktop-ui .hud,html.desktop-ui .errcard,html.desktop-ui .bg-art,html.desktop-ui .bg-shade,html.desktop-ui .dlg-bg{width:100%;height:100%}
 html.desktop-ui .header{left:var(--edge);right:var(--edge);top:clamp(40px,5vh,54px)}
-html.desktop-ui:not(.mac-titlebar) .header .brand{top:-32px}
 html.desktop-ui .header .brand{transition:opacity .25s ease,transform .25s ease}
 html.desktop-ui .header.home-scrolled .brand{opacity:0;transform:translateY(-16px);pointer-events:none}
 html.desktop-ui .nav .pill{font-size:clamp(16px,1.35vw,22px);padding:0 clamp(10px,1.15vw,22px)}
