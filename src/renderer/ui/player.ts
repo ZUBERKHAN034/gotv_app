@@ -33,7 +33,7 @@ export function playerScreen(p: Params): Screen {
   let freeFailureTimer = 0, activeFreeBackup = false, pendingFallbackNotice = ''
   let freeBackupStarting = false
   const attemptedFreeBackups = new Set<string>()
-  const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['cover', 'Zoom'], ['fill', 'Stretch'], ['cover', 'Full']]
+  const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['cover', 'Full']]
   let aspectFullscreen = false
   let fullscreenGeneration = 0
   let fullscreenUpdate: Promise<unknown> = Promise.resolve()
@@ -52,7 +52,7 @@ export function playerScreen(p: Params): Screen {
   const playB = ctl('pause', 'Pause', () => { void togglePlayback() })
   const qualB = ctl('quality', 'Quality', () => openQuality())
   const audB = ctl('audio', 'Audio', () => openAudio())
-  const aspB = ctl('aspect', 'Fit', () => { aspect = (aspect + 1) % ASPECTS.length; applyAspect(); labels(); bump() })
+  const aspB = ctl('aspect', 'Fit', () => toggleAspect())
   const guideB = ctl('guide', 'Guide', () => { const c = channels[index]; App.go('guide', { id: c.id, from: { name: 'player', params: p } }) })
   const muteB = ctl('audio', null, () => { void toggleMute() })
   const volumeRange = h('input', { type: 'range', min: '0', max: '100', value: '100', step: '1', f: true, 'aria-label': 'Volume' }) as HTMLInputElement
@@ -79,14 +79,20 @@ export function playerScreen(p: Params): Screen {
 
   const el = h('div', { class: 'screen player' }, video, jioFrame, hud, loading, panel, errCard, fallbackToast)
 
+  function toggleAspect() {
+    aspect = aspect === 0 ? 1 : 0
+    applyAspect()
+    labels()
+    bump()
+  }
+
   function applyAspect() {
     const mode = ASPECTS[aspect][0]
     video.style.objectFit = mode
-    const zoom = aspect === 1 ? 'scale(1.12)' : ''
-    video.style.transform = zoom
-    jioFrame.style.transform = zoom
+    video.style.transform = ''
+    jioFrame.style.transform = ''
     if (embeddedPlayer) void controlJio('aspect', mode)
-    const full = aspect === 3
+    const full = aspect === 1
     if (full !== aspectFullscreen) {
       aspectFullscreen = full
       const request = ++fullscreenGeneration
@@ -155,6 +161,12 @@ export function playerScreen(p: Params): Screen {
       clearTimeout(hideTimer)
       hideHud()
     } else reveal(false)
+  })
+  el.addEventListener('dblclick', (event) => {
+    if (panelOpen || errorShown) return
+    if (event.target instanceof Element && event.target.closest('.btn, .panel, .errcard, input, select, button')) return
+    event.preventDefault()
+    toggleAspect()
   })
   updateSoundControls()
 

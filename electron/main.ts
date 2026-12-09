@@ -348,6 +348,7 @@ function createWindow(): void {
   const window = new BrowserWindow({
     title: 'GO TV',
     titleBarStyle: process.platform === 'darwin' ? 'hidden' : 'default',
+    autoHideMenuBar: true,
     width: 1600,
     height: 1000,
     minWidth: 1100,
@@ -361,6 +362,8 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+  if (process.platform !== 'darwin') window.setMenu(null);
+  window.setMenuBarVisibility(false);
   mainWindow = window;
   window.once('ready-to-show', () => {
     if (mainWindow === window && !window.isDestroyed()) window.show();
@@ -693,7 +696,7 @@ ipcMain.handle('provider:player-control', async (event, channelId: unknown, acti
   if (action === 'volume' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1)) throw new Error('Invalid volume');
   if (action === 'mute' && typeof value !== 'boolean') throw new Error('Invalid mute state');
   if ((action === 'quality' || action === 'audio') && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < -1 || value > 4320)) throw new Error('Invalid track');
-  if (action === 'aspect' && !['contain', 'cover', 'fill'].includes(String(value))) throw new Error('Invalid aspect');
+  if (action === 'aspect' && !['contain', 'cover'].includes(String(value))) throw new Error('Invalid aspect');
   return activePlayerFrame(channelId).executeJavaScript(playerControlScript(action as JioPlayerAction, value as number | boolean | string)) as Promise<JioPlayerState>;
 });
 ipcMain.handle('desktop:jio-send-otp', async (_event, phoneNumber: unknown) => {
