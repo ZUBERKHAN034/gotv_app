@@ -56,6 +56,7 @@ if (new URLSearchParams(location.search).has('playerView')) {
   })
 } else {
   window.goTvDesktop.onPlayerViewNavigate((name, params) => App.go(name as any, params))
+  window.goTvDesktop.onServiceState((state) => { if (state.running) Catalog.serviceReady() })
   App.start()
 }
 

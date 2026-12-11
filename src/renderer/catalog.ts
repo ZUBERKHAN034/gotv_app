@@ -39,6 +39,7 @@ export const Epg = {
 // ------------------------------------------------------------------ catalogue
 let gen = 0
 let pending = false
+let retryWhenServiceReady = false
 let listener: (() => void) | null = null
 const favs = new Set<string>()
 let favsLoaded = false
@@ -127,7 +128,9 @@ export const Catalog = {
   markBad(id: string) { const b = this.bad(); b[id] = Date.now(); Store.putJson('bad', b) },
   clearBad(id: string) { const b = this.bad(); if (b[id]) { delete b[id]; Store.putJson('bad', b) } },
 
-  reset() { gen++; twinFor = -1; PremiumAccess.reset(); this.all = []; this.playable.clear(); this.scanning = false; this.scanned = 0; this.error = ''; Store.remove('ok'); Store.remove('okAt'); Store.remove('chlist') },
+  reset() { gen++; twinFor = -1; PremiumAccess.reset(); this.all = []; this.playable.clear(); this.scanning = false; this.scanned = 0; this.error = ''; retryWhenServiceReady = false; Store.remove('ok'); Store.remove('okAt'); Store.remove('chlist') },
+
+  serviceReady() { if (retryWhenServiceReady) this.start(false) },
 
   /** Loads the lists and resolves channel routes (8 at a time). This does not establish premium entitlement. */
   start(force: boolean) {
@@ -143,7 +146,7 @@ export const Catalog = {
       }
       changed(); return
     }
-    if (!force && (this.scanning || this.all.length)) { changed(); return }
+    if (!force && (this.scanning || (this.all.length && !retryWhenServiceReady))) { changed(); return }
     if (force) PremiumAccess.reset()
     const g = ++gen
     this.scanning = true; this.error = ''; this.scanned = 0; this.playable.clear(); if (force) this.all = []
@@ -161,7 +164,7 @@ export const Catalog = {
         const cached = Store.str('ok').split(',').filter(Boolean)
         const fresh = !force && cached.length > 0 && Date.now() - Number(Store.str('okAt') || 0) < SIX_H
         if (g !== gen) return
-        this.all = list; twinFor = -1
+        this.all = list; twinFor = -1; retryWhenServiceReady = false
         if (fresh) {
           cached.forEach((x) => this.playable.add(x)); this.scanning = false; changed()
           // The plan may have changed since (a new channel pack): quietly re-test only what the cached scan refused.
@@ -171,6 +174,7 @@ export const Catalog = {
       } catch (e) {
         if (g !== gen) return
         this.scanning = false
+        retryWhenServiceReady = true
         // Offline or Jio down: the saved list stays usable; only report an error when there is nothing to show.
         if (!seeded) this.error = 'Channel list failed: ' + (e as Error).message
         changed()

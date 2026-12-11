@@ -279,7 +279,7 @@ export function exitDialog() { dialog('Exit the app?', "You'll need to reopen it
 export { focusFirst }
 
 // ------------------------------------------------------------------ splash
-/** GO TV's launch animation, then [next]. */
+/** Keep the launch animation visible while startup work runs, with a short upper bound. */
 function splash(next: () => void) {
   const host = document.getElementById('app')!
   clear(host)
@@ -295,6 +295,32 @@ function splash(next: () => void) {
       h('div', { class: 'go-splash-status' },
         h('span', { class: 'go-splash-status-text' }, 'Getting your channels ready'))))
   host.appendChild(launch)
-  window.setTimeout(() => launch.classList.add('is-leaving'), 2_180)
-  window.setTimeout(next, 2_450)
+  let painted = false
+  let shownLongEnough = false
+  let ready = !Store.loggedIn || !Store.jioAvailable
+  let finished = false
+  let deadline = 0
+  let removeServiceListener: (() => void) | null = null
+  const finish = () => {
+    if (finished || !painted || !shownLongEnough || !ready) return
+    finished = true
+    window.clearTimeout(deadline)
+    removeServiceListener?.()
+    launch.classList.add('is-leaving')
+    window.setTimeout(next, 260)
+  }
+  if (!ready) {
+    // A slow or unavailable Jio service must not hold up Free TV or Settings.
+    removeServiceListener = window.goTvDesktop.onServiceState((state) => {
+      if (state.running || state.error) { ready = true; finish() }
+    })
+    void window.goTvDesktop.getRuntime().then((runtime) => {
+      if (runtime.service.running || runtime.service.error) { ready = true; finish() }
+    }).catch(() => { ready = true; finish() })
+  }
+  window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+    painted = true
+    window.setTimeout(() => { shownLongEnough = true; finish() }, 1_450)
+    if (!ready) deadline = window.setTimeout(() => { ready = true; finish() }, 2_000)
+  }))
 }

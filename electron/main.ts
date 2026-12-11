@@ -1436,49 +1436,53 @@ ipcMain.handle('desktop:set-fullscreen', (event, enabled: unknown) => {
   return setMainFullScreen(enabled);
 });
 
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
   if (!hasSingleInstanceLock) { app.quit(); return; }
   try {
     installApplicationMenu();
-    await jioTVService.start();
-    let finishCdm!: () => void;
-    let cdmFinished = false;
-    const cdmSettled = new Promise<void>((resolve) => { finishCdm = resolve; });
+    installNetworkDiagnostics();
+    installSubframePolicy();
+    startupComplete = true;
+    createWindow();
+
+    // Bring up the window and its splash while the local service and CDM initialize.
+    cdmState = { ready: false, status: safeStatus(), error: 'CDM component installation is still in progress' };
+    const cdmTimeout = setTimeout(() => {
+      cdmState = { ready: false, status: safeStatus(), error: 'Timed out waiting for the CDM component updater' };
+      mainWindow?.webContents.send('cdm-state', cdmState);
+    }, 90_000);
+    cdmTimeout.unref();
     void components.whenReady().then(() => {
-      cdmFinished = true;
+      clearTimeout(cdmTimeout);
       cdmState = { ready: true, status: safeStatus(), error: null };
       mainWindow?.webContents.send('cdm-state', cdmState);
-      finishCdm();
     }).catch((error: unknown) => {
-      cdmFinished = true;
+      clearTimeout(cdmTimeout);
       cdmState = {
         ready: false,
         status: safeStatus(),
         error: error instanceof Error ? error.message : String(error),
       };
       mainWindow?.webContents.send('cdm-state', cdmState);
-      finishCdm();
     });
-    cdmState = { ready: false, status: safeStatus(), error: 'CDM component installation is still in progress' };
-    await Promise.race([cdmSettled, new Promise<void>((resolve) => setTimeout(resolve, 90_000))]);
-    if (!cdmFinished) {
-      cdmState = { ready: false, status: safeStatus(), error: 'Timed out waiting for the CDM component updater' };
-    }
-    installNetworkDiagnostics();
-    installSubframePolicy();
-    startupComplete = true;
-    createWindow();
-    const healthPoll = setInterval(() => {
-      if (isQuitting || recoveryPromise) return;
-      void jioTVService.checkHealth().then((healthy) => {
-        mainWindow?.webContents.send('service-state', jioTVService.getStatus());
-        if (healthy) { unhealthyChecks = 0; return; }
-        if (++unhealthyChecks < 3) return;
-        unhealthyChecks = 0;
-        recoverService('The local service stopped responding.', jioTVService.getStatus().ownership === 'app');
-      });
-    }, 5_000);
-    healthPoll.unref();
+
+    void jioTVService.start().then(() => {
+      mainWindow?.webContents.send('service-state', jioTVService.getStatus());
+      const healthPoll = setInterval(() => {
+        if (isQuitting || recoveryPromise) return;
+        void jioTVService.checkHealth().then((healthy) => {
+          mainWindow?.webContents.send('service-state', jioTVService.getStatus());
+          if (healthy) { unhealthyChecks = 0; return; }
+          if (++unhealthyChecks < 3) return;
+          unhealthyChecks = 0;
+          recoverService('The local service stopped responding.', jioTVService.getStatus().ownership === 'app');
+        });
+      }, 5_000);
+      healthPoll.unref();
+    }).catch((error: unknown) => {
+      console.error('Jio TV Go service could not start:', error);
+      mainWindow?.webContents.send('service-state', jioTVService.getStatus());
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!isQuitting) {
