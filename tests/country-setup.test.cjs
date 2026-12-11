@@ -52,5 +52,19 @@ test('existing viewers keep their selected country without a new prompt', () => 
   App.home(true)
   assert.equal(Store.countryCode, 'us')
   assert.equal(Store.countryDone, true)
+  assert.equal(Store.playlistUrl, 'https://raw.githubusercontent.com/ZUBERKHAN034/iptv_validated_list/main/playlists/countries/us.m3u')
+  assert.deepEqual(screens, ['home'])
+})
+
+test('the world playlist shows the world choice on Home and hides India-only Jio TV', () => {
+  const { App, Store, navTabs, screens } = appWithStorage({
+    disclaimerV: '1', langsDone: '1', countryDone: '1', countryCode: 'in', sso: 'connected',
+    playlist: 'https://raw.githubusercontent.com/AdeelWajid/iptv_validated_list/main/playlist.m3u',
+  })
+  App.home(true)
+  assert.equal(Store.countryCode, 'all')
+  assert.equal(Store.playlistUrl, 'https://raw.githubusercontent.com/ZUBERKHAN034/iptv_validated_list/main/playlist.m3u')
+  assert.equal(Store.jioAvailable, false)
+  assert.equal(navTabs().some(([, name]) => name === 'jiotv'), false)
   assert.deepEqual(screens, ['home'])
 })

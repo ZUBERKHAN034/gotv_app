@@ -1,5 +1,6 @@
 import { beginMove, Order } from './reorder'
 import { Catalog } from '../catalog'
+import { Free } from '../free'
 import { clear, h, icon, brandMark } from '../dom'
 import { focusFirst, focused, install, setFocus, setRoot } from '../nav/focus'
 import type { Action } from '../nav/keys'
@@ -7,6 +8,7 @@ import { Platform } from '../platform'
 import { Store } from '../store'
 import { presetOf } from '../playlist-sources'
 import { countryFlag, countryName } from '../countries'
+import { GENRES, LANGUAGES } from '../types'
 
 /** Bump when the disclaimer wording changes, to ask everyone again. */
 export const DISCLAIMER_VERSION = 1
@@ -17,6 +19,8 @@ export type Name = 'rename' | 'login' | 'language' | 'country' | 'home' | 'jiotv
 export interface Screen {
   el: HTMLElement
   mount?(): void
+  beforeLeave?(next: Name): Promise<void>
+  keepAlive?(): boolean
   unmount?(): void
   /** Return true if handled; otherwise the default applies (leave to Home, or the exit dialog on Home). */
   onBack?(): boolean
@@ -26,21 +30,111 @@ export interface Screen {
 const factories: { [n: string]: (p: any) => Screen } = {}
 let dialogEl: HTMLElement | null = null
 let dialogReturn: HTMLElement | null = null
+let leaving = false
+let pendingNavigation: { name: Name; params?: any } | null = null
+let backgroundPlayer: { screen: Screen; params?: any } | null = null
+
+function playerHost(): HTMLElement {
+  let host = document.getElementById('player-host')
+  if (!host) { host = h('div', { id: 'player-host' }); document.body.appendChild(host) }
+  return host
+}
 
 export const App = {
   name: '' as Name | '', params: undefined as any, screen: null as Screen | null,
   register(name: Name, f: (p: any) => Screen) { factories[name] = f },
 
   go(name: Name, params?: any) {
-    if (this.screen && this.screen.unmount) this.screen.unmount()
+    if (new URLSearchParams(location.search).has('playerView') && name !== 'player') {
+      const beforeLeave = this.screen?.beforeLeave?.(name) ?? Promise.resolve()
+      void beforeLeave.catch(() => {}).then(() => window.goTvDesktop.navigateFromPlayerView(name, params))
+      return
+    }
+    if (!new URLSearchParams(location.search).has('playerView') && name === 'player') {
+      void window.goTvDesktop.openPlayerView({ ...params, viewCatalog: {
+        free: Catalog.freeChannels(), jio: Catalog.playableChannels(),
+      } }).catch((error) => {
+        console.error('Could not open player view', error)
+        this.goNow('player', params)
+      })
+      return
+    }
+    if (leaving) { pendingNavigation = { name, params }; return }
+    if (backgroundPlayer && name === 'player') {
+      leaving = true
+      pendingNavigation = { name, params }
+      const old = backgroundPlayer
+      const stop = old.screen.beforeLeave ? old.screen.beforeLeave('player') : Promise.resolve()
+      void stop.catch(() => {}).then(() => {
+        old.screen.unmount?.()
+        old.screen.el.remove()
+        if (backgroundPlayer === old) backgroundPlayer = null
+        leaving = false
+        const next = pendingNavigation
+        pendingNavigation = null
+        if (next) this.goNow(next.name, next.params)
+      })
+      return
+    }
+    if (this.screen?.beforeLeave) {
+      const previous = this.screen
+      const beforeLeave = previous.beforeLeave!
+      leaving = true
+      pendingNavigation = { name, params }
+      void beforeLeave(name).catch(() => {}).then(() => {
+        leaving = false
+        const next = pendingNavigation
+        pendingNavigation = null
+        if (next && this.screen === previous) this.goNow(next.name, next.params)
+      })
+      return
+    }
+    this.goNow(name, params)
+  },
+
+  goNow(name: Name, params?: any) {
+    if (this.screen?.keepAlive?.() && this.name === 'player' && name !== 'player') {
+      backgroundPlayer = { screen: this.screen, params: this.params }
+      playerHost().classList.add('background')
+    } else if (this.screen?.unmount) this.screen.unmount()
+    if (this.name === 'player' && !backgroundPlayer) this.screen?.el.remove()
     closeDialog()
     const host = document.getElementById('app')!
     clear(host)
     this.name = name; this.params = params
+    if (!new URLSearchParams(location.search).has('playerView')) window.goTvDesktop.setMainScreen(name)
     const s = factories[name](params)
     this.screen = s
-    host.appendChild(s.el); setRoot(s.el); setFocus(null)
+    if (name === 'player') {
+      const player = playerHost()
+      player.replaceChildren(s.el)
+      player.classList.remove('background')
+    } else host.appendChild(s.el)
+    setRoot(s.el); setFocus(null)
     if (s.mount) s.mount()
+  },
+
+  restoreBackgroundPlayer() {
+    const old = backgroundPlayer
+    if (!old) return false
+    backgroundPlayer = null
+    this.screen?.unmount?.()
+    closeDialog()
+    const host = document.getElementById('app')!
+    clear(host)
+    this.name = 'player'; this.params = old.params; this.screen = old.screen
+    playerHost().classList.remove('background')
+    setRoot(old.screen.el); setFocus(null)
+    return true
+  },
+
+  stopBackgroundPlayer() {
+    const old = backgroundPlayer
+    if (!old) return false
+    backgroundPlayer = null
+    old.screen.unmount?.()
+    old.screen.el.remove()
+    return true
   },
 
   /** The first screen to show for the current sign-in state. */
@@ -51,8 +145,10 @@ export const App = {
     if (!Store.countryDone) {
       if (!Store.langsDone) { this.go('country'); return }
       const saved = presetOf(Store.playlistUrl)?.code
-      Store.setCountry(saved && saved !== 'all' ? saved : 'in') // existing installs keep their chosen country
+      Store.setCountry(saved || 'in') // existing installs keep their chosen playlist country
     }
+    const playlistCountry = presetOf(Store.playlistUrl)?.code
+    if (playlistCountry && playlistCountry !== Store.countryCode) Store.setCountry(playlistCountry)
     if (!Store.langsDone) this.go('language', { first: true })
     else this.go(launch ? startTab() : 'home')
   },
@@ -70,6 +166,14 @@ export const App = {
     })
     splash(() => this.home(true))
   },
+
+  startPlayerView(params: any) {
+    install({
+      onBack: () => { const s = this.screen; if (s?.onBack?.()) return true; this.go('home'); return true },
+      onKey: (a, e) => !!this.screen?.onKey?.(a, e),
+    })
+    this.goNow('player', params)
+  },
 }
 
 // ------------------------------------------------------------------ header
@@ -85,8 +189,18 @@ export function navTabs(): Array<[string, Name]> {
 /** The tab to open on: the one chosen in Settings, or Home while that one isn't available (Jio TV when signed out). */
 export function startTab(): Name { const t = navTabs().filter((i) => i[1] === Store.startTab)[0]; return t ? t[1] : 'home' }
 
+function languageDescription(): string {
+  const selected = Store.jioAvailable ? Store.langs.map((id) => LANGUAGES[id]).filter(Boolean) : Store.freeLangs
+  return selected.length === 0 ? 'All languages' : selected.length === 1 ? selected[0] : 'Multiple languages'
+}
+
+function categoryDescription(): string {
+  const selected = Store.genres.map((id) => GENRES.find(([genreId]) => genreId === id)?.[1]).filter((name): name is string => !!name)
+  return selected.length === 0 ? 'All categories' : selected.length === 1 ? selected[0] : 'Multiple categories'
+}
+
 export function makeHeader(active: Name): Header {
-  const jioConnected = Store.loggedIn && Store.jioAvailable
+  const inIndia = Store.jioAvailable
   const pill = (label: string | null, ic: string | null, to: Name) => {
     const el = h('div', { class: 'pill' + (to === active ? ' on' : '') + (ic ? ' icon' : ''), f: true, 'data-tab': to, onclick: () => { if (to !== active) App.go(to) } }, ic ? icon(ic, 24) : label)
     // Hold OK on a tab to move it with Left/Right; the search button stays first and the order is remembered.
@@ -95,25 +209,29 @@ export function makeHeader(active: Name): Header {
   }
   const nav: HTMLElement = h('div', { class: 'nav' }, pill(null, 'search', 'search'), navTabs().map((i) => pill(i[0], null, i[1])))
   const status = h('span', { class: 'status', role: 'status', 'aria-live': 'polite' })
-  const clock = h('span', { class: 'clock' })
-  const country = active === 'home' ? h('span', { class: 'header-country', role: 'img', 'aria-label': countryName(Store.countryCode) }, countryFlag(Store.countryCode)) : null
-  const refresh = h('div', { class: 'circle' + (jioConnected ? '' : ' connect-jio'), f: true,
-    'aria-label': jioConnected ? 'Refresh Jio TV channels' : 'Connect Jio TV',
-    onclick: () => { if (jioConnected) { Catalog.start(true); update() } else App.go('login', { add: false }) } },
-    icon(jioConnected ? 'refresh' : 'accountAdd', 24), jioConnected ? null : h('span', null, 'Connect Jio TV'))
-  const refreshGroup = h('div', { class: 'header-refresh' + (jioConnected ? '' : ' connect-jio-group') }, refresh, status)
-  const tick = () => { const d = new Date(); let hh = d.getHours(); const ap = hh >= 12 ? 'PM' : 'AM'; hh = hh % 12 || 12; clock.textContent = hh + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + ap }
-  tick(); const iv = window.setInterval(() => { if (!document.body.contains(clock)) clearInterval(iv); else tick() }, 15000)
+  const categoryChoice = categoryDescription()
+  const category = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose home categories. Current: ${categoryChoice}`, 'data-tooltip': `Choose categories · ${categoryChoice}`, onclick: () => App.go('language', { first: false, categories: true, returnTo: active }) }, icon('categories', 24))
+  const languageChoice = languageDescription()
+  const language = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose channel languages. Current: ${languageChoice}`, 'data-tooltip': `Choose languages · ${languageChoice}`, onclick: () => App.go('language', { first: false, returnTo: active }) }, icon('language', 24))
+  const country = h('div', { class: 'circle header-country header-shortcut', f: true, 'aria-label': `Choose country for Free TV. Current: ${countryName(Store.countryCode)}`, 'data-tooltip': `Choose country · ${countryName(Store.countryCode)}`, onclick: () => App.go('playlist', { returnTo: active }) }, countryFlag(Store.countryCode))
+  const actionLabel = inIndia ? (Store.loggedIn ? 'Jio TV account' : 'Connect Jio TV') : 'Refresh Free TV channels'
+  const headerAction = h('div', { class: 'circle', f: true,
+    'aria-label': actionLabel, 'data-tooltip': actionLabel,
+    onclick: () => { if (inIndia) { if (Store.loggedIn) App.go('settings', { cat: 2 }); else App.go('login', { returnTo: active }) } else if (!Free.loading) { Catalog.start(true); update() } } },
+    inIndia && !Store.loggedIn
+      ? h('span', { class: 'jio-tv-mark', 'aria-hidden': 'true' }, h('span', { class: 'jio-tv-screen' }, h('span', { class: 'jio-tv-play' })))
+      : icon(inIndia ? 'account' : 'refresh', 24))
+  const actionGroup = h('div', { class: 'header-refresh' }, headerAction, status)
   const update = () => {
-    status.textContent = jioConnected && Catalog.scanning ? `Checking ${Catalog.scanned}/${Catalog.all.length}` : ''
-    status.style.display = jioConnected && Catalog.scanning ? '' : 'none'
-    if (jioConnected && Catalog.scanning) refresh.classList.add('spin'); else refresh.classList.remove('spin')
+    status.textContent = !inIndia && Free.loading ? 'Refreshing Free TV…' : ''
+    status.style.display = !inIndia && Free.loading ? '' : 'none'
+    headerAction.classList.toggle('spin', !inIndia && Free.loading)
   }
   update()
   const el = h('div', { class: 'header' },
     h('div', { class: 'brand' }, brandMark(40), 'GO TV'),
     nav,
-    h('div', { class: 'hright' }, clock, country, Store.jioAvailable ? refreshGroup : null, h('div', { class: 'circle', f: true, onclick: () => App.go('settings') }, icon('settings', 24))))
+    h('div', { class: 'hright' }, country, language, category, actionGroup, h('div', { class: 'circle header-shortcut', f: true, 'aria-label': 'Open settings', 'data-tooltip': 'Open settings', onclick: () => App.go('settings') }, icon('settings', 24))))
   return { el, update, firstFocus: nav.children[1] as HTMLElement }
 }
 

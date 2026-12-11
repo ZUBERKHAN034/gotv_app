@@ -9,9 +9,10 @@ const assets = path.join(root, 'src/renderer-assets');
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 cpSync(source, path.join(output, 'src'), { recursive: true });
-for (const asset of ['index.html', 'theme.css', 'desktop.css']) {
+for (const asset of ['index.html', 'free-pip.html', 'theme.css', 'desktop.css']) {
   cpSync(path.join(assets, asset), path.join(output, asset));
 }
+cpSync(path.join(assets, 'earth.png'), path.join(output, 'earth.png'));
 cpSync(path.join(root, 'build/go-tv-icon.svg'), path.join(output, 'go-tv-icon.svg'));
 cpSync(path.join(root, 'licenses/upstream-ui-MIT.txt'), path.join(output, 'UPSTREAM-LICENSE.txt'));
 cpSync(path.join(root, 'LICENSE'), path.join(output, 'GO-TV-LICENSE.txt'));

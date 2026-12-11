@@ -71,6 +71,16 @@ export interface JioPlayerState {
 
 export type JioPlayerAction = 'play' | 'pause' | 'volume' | 'mute' | 'quality' | 'audio' | 'aspect';
 
+export interface PlayerMediaDetails {
+  title: string;
+  channel: string;
+  artwork?: string;
+}
+
+export type PictureInPictureSource = 'free' | 'jio';
+export type PictureInPictureAction = 'enter' | 'exit' | 'state';
+export interface PictureInPictureResult { active: boolean; error?: string }
+
 export interface GoTvDesktopAPI {
   detectCountry(): Promise<string | null>;
   getRuntime(): Promise<DesktopRuntime>;
@@ -85,6 +95,15 @@ export interface GoTvDesktopAPI {
   getPlayerUrl(channelId: string, preferredAudioLanguages?: string[]): Promise<string>;
   getJioPlayerState(channelId: string): Promise<JioPlayerState>;
   controlJioPlayer(channelId: string, action: JioPlayerAction, value?: number | boolean | string): Promise<JioPlayerState>;
+  setJioMediaDetails(channelId: string, details: PlayerMediaDetails): Promise<void>;
+  pictureInPicture(source: PictureInPictureSource, action: PictureInPictureAction, channelId?: string, streamUrl?: string): Promise<PictureInPictureResult>;
+  openPlayerView(params: unknown): Promise<void>;
+  closePlayerView(): Promise<void>;
+  navigateFromPlayerView(name: string, params?: unknown): Promise<void>;
+  setMainScreen(name: string): void;
+  onPlayerViewNavigate(callback: (name: string, params?: unknown) => void): () => void;
+  onPlayerViewInit(callback: (params: unknown) => void): () => void;
+  restorePlayerWindow(): Promise<void>;
   checkPremiumEntitlement(channelId: string): Promise<'entitled' | 'not-entitled' | 'unknown'>;
   sendLoginOtp(phoneNumber: string): Promise<boolean>;
   verifyLoginOtp(phoneNumber: string, otp: string): Promise<{ ok: boolean; message: string }>;
@@ -94,6 +113,10 @@ export interface GoTvDesktopAPI {
   onServiceState(callback: (state: DesktopRuntime['service']) => void): () => void;
   onLicenseResult(callback: (result: { result: string; statusCode?: number; error?: string }) => void): () => void;
   onPlayerMetrics(callback: (metrics: PlayerMetrics) => void): () => void;
+  onWindowBlur(callback: () => void): () => void;
+  onPiPHover(callback: (inside: boolean) => void): () => void;
+  onPictureInPictureClosed(callback: (details: { source: PictureInPictureSource; channelId?: string; stopped?: boolean }) => void): () => void;
+  onPictureInPictureReturn(callback: () => Promise<void> | void): () => void;
 }
 
 declare global {

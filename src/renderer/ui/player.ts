@@ -1,4 +1,4 @@
-import { Catalog } from '../catalog'
+import { Catalog, Epg } from '../catalog'
 import { clear, h, icon } from '../dom'
 import { focused, focusFirst, setFocus } from '../nav/focus'
 import { Engine, audioTrackDisplay, preferredJioAudioLanguages, resolve, travelxpSourceAudioCode, type Resolved } from '../playback'
@@ -16,14 +16,15 @@ import type { JioPlayerState } from '../../../shared/contracts'
 interface Params { id: string; list?: 'jio' | 'free' | 'hd' | 'favs'; chs?: Channel[]; from?: { name: Name; params?: any } }
 
 export function playerScreen(p: Params): Screen {
+  const movablePlayerView = new URLSearchParams(location.search).has('playerView')
   const want = p.id
   let channels: Channel[] = p.chs && p.chs.length ? p.chs : p.list === 'favs' ? Catalog.favourites() : (want[0] === 'f' ? Catalog.freeChannels() : Catalog.playableChannels()).filter((c) => p.list !== 'hd' || c.hd)
   let index = channels.findIndex((c) => c.id === want)
   const leave = () => App.go(p.from ? p.from.name : 'home', p.from ? p.from.params : undefined)
   if (index < 0) { setTimeout(leave, 0); return { el: h('div', { class: 'screen player' }) } }
 
-  const video = h('video', { playsinline: true }) as HTMLVideoElement
-  const jioFrame = h('iframe', { class: 'jio-player hide', title: 'Jio TV video', allow: 'autoplay; encrypted-media', tabindex: '-1', 'aria-hidden': 'true', referrerpolicy: 'no-referrer' }) as HTMLIFrameElement
+  const video = h('video', { playsinline: true, 'data-go-tv-player-video': true }) as HTMLVideoElement
+  const jioFrame = h('iframe', { class: 'jio-player hide', title: 'Jio TV video', allow: 'autoplay; encrypted-media; picture-in-picture', tabindex: '-1', 'aria-hidden': 'true', referrerpolicy: 'no-referrer' }) as HTMLIFrameElement
   const engine = new Engine(video, false)
   const ready = new Map<string, Resolved>()
   let gen = 0, retries = 0, lastId = '', program: Program | null = null, upcoming: Program | null = null
@@ -33,13 +34,67 @@ export function playerScreen(p: Params): Screen {
   let freeFailureTimer = 0, activeFreeBackup = false, pendingFallbackNotice = ''
   let freeBackupStarting = false
   const attemptedFreeBackups = new Set<string>()
-  const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['cover', 'Full']]
+  const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['contain', 'Full']]
   let aspectFullscreen = false
   let fullscreenGeneration = 0
   let fullscreenUpdate: Promise<unknown> = Promise.resolve()
   let panelOpen = false, errorShown = false
   let volume = 1, muted = false, paused = false
   let suppressPointerRevealUntil = 0
+  let pipActive = false, pipLeaving = false, pipBusy = false, pipStopping = false
+  let pipFlight: Promise<boolean> = Promise.resolve(false)
+  let pipExitFlight: Promise<void> | null = null
+  let suppressAutomaticPiPUntil = 0
+  let disposed = false
+  let pipOwner: { source: 'free' | 'jio'; channelId?: string } | null = null
+  let mediaDetailsKey = '', jioMediaDetailsKey = '', lastGuideCheck = 0
+
+  function mediaArtwork(ch: Channel): string | undefined {
+    for (const candidate of [program?.poster, ch.logo]) {
+      if (!candidate) continue
+      try {
+        const url = new URL(candidate)
+        if (url.protocol === 'http:' || url.protocol === 'https:') return url.href
+      } catch { /* ignore an invalid guide image */ }
+    }
+    return undefined
+  }
+
+  function updateNativeMediaSession(forceJio = false) {
+    if (disposed || !('mediaSession' in navigator) || !('MediaMetadata' in window)) return
+    const ch = channels[index]
+    const details = { title: program?.title?.trim() || Catalog.label(ch), channel: Catalog.label(ch), artwork: mediaArtwork(ch) }
+    const key = JSON.stringify(details)
+    if (key !== mediaDetailsKey) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: details.title, artist: details.channel, album: 'GO TV · Live TV',
+        artwork: details.artwork ? [{ src: details.artwork }] : [],
+      })
+      mediaDetailsKey = key
+    }
+    const playing = embeddedPlayer ? jioPlaying : video.readyState >= 2 && !video.paused
+    navigator.mediaSession.playbackState = errorShown || !playing && !paused ? 'none' : paused ? 'paused' : 'playing'
+    if (embeddedPlayer && jioPlaying && (forceJio || key !== jioMediaDetailsKey)) {
+      jioMediaDetailsKey = key
+      void window.goTvDesktop.setJioMediaDetails(ch.id, details).catch(() => {
+        if (channels[index]?.id === ch.id) jioMediaDetailsKey = ''
+      })
+    }
+  }
+
+  function refreshGuide() {
+    const ch = channels[index], g = gen
+    if (!ch || Date.now() - lastGuideCheck < 60_000) return
+    lastGuideCheck = Date.now()
+    void Epg.load(ch.id).then((list) => {
+      if (disposed || g !== gen) return
+      const current = Epg.now(list), next = Epg.next(list)
+      if (current?.srno === program?.srno && current?.title === program?.title && next?.srno === upcoming?.srno) return
+      program = current; upcoming = next
+      updateNativeMediaSession()
+      if (hudOn()) showInfo()
+    }).catch(() => {})
+  }
 
   // ---- overlay
   const logoSlot = h('span'), chName = h('div', { class: 'chn' }), chNum = h('div', { class: 'chnum' })
@@ -53,11 +108,12 @@ export function playerScreen(p: Params): Screen {
   const qualB = ctl('quality', 'Quality', () => openQuality())
   const audB = ctl('audio', 'Audio', () => openAudio())
   const aspB = ctl('aspect', 'Fit', () => toggleAspect())
+  const pipB = ctl('pip', 'PiP', () => { void togglePiP() })
   const guideB = ctl('guide', 'Guide', () => { const c = channels[index]; App.go('guide', { id: c.id, from: { name: 'player', params: p } }) })
   const muteB = ctl('audio', null, () => { void toggleMute() })
   const volumeRange = h('input', { type: 'range', min: '0', max: '100', value: '100', step: '1', f: true, 'aria-label': 'Volume' }) as HTMLInputElement
   const volumeControl = h('div', { class: 'player-volume' }, muteB, volumeRange)
-  const controls = h('div', { class: 'ctl player-actions' }, playB, guideB, favB, qualB, audB, aspB, volumeControl)
+  const controls = h('div', { class: 'ctl player-actions' }, playB, guideB, favB, qualB, audB, aspB, volumeControl, pipB)
   const hud = h('div', { class: 'hud hide' },
     h('div', { class: 'grad' }),
     h('div', { class: 'btn small close', f: true, onclick: () => leave() }, icon('left', 22), 'Back'),
@@ -76,8 +132,173 @@ export function playerScreen(p: Params): Screen {
     h('div', { class: 'bs' }, retryB, h('div', { class: 'btn', f: true, onclick: () => leave() }, 'Back')))
   const fallbackToast = h('div', { class: 'fallback-toast', role: 'status', 'aria-live': 'polite' })
   const loading = h('div', { style: { position: 'absolute', right: '96px', top: '70px', fontSize: '22px', color: 'var(--text2)' } })
+  const pipCover = h('div', { class: 'pip-active-screen hide' },
+    h('div', { class: 'pip-active-card' },
+      icon('pip', 40),
+      h('h2', null, 'Playing in Picture in Picture'),
+      h('div', { class: 'btn', f: true, onclick: () => { void exitPiP() } }, 'Exit')))
 
-  const el = h('div', { class: 'screen player' }, video, jioFrame, hud, loading, panel, errCard, fallbackToast)
+  const miniSvg = (body: string) => {
+    const glyph = h('span', { class: 'pip-glyph' })
+    glyph.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`
+    return glyph
+  }
+  const miniPlayIcon = '<path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"/>'
+  const miniPauseIcon = '<path d="M8 5v14M16 5v14" stroke-width="4"/>'
+  const miniPlayButton = h('button', { class: 'pip-toggle', title: 'Pause', 'aria-label': 'Pause', onclick: () => { void togglePlayback() } }, miniSvg(miniPauseIcon))
+  const miniControls = h('div', { class: 'single-view-pip-controls' },
+    h('button', { class: 'pip-close', title: 'Close PiP and stop playback', 'aria-label': 'Close PiP and stop playback', onclick: () => { void window.goTvDesktop.closePlayerView() } }, miniSvg('<path d="M4 4l16 16M20 4L4 20"/>')),
+    miniPlayButton,
+    h('button', { class: 'pip-return', title: 'Go to channel', 'aria-label': 'Go to channel', onclick: () => { void exitPiP() } }, miniSvg('<rect x="9" y="9" width="12" height="12" rx="2" fill="currentColor" stroke="none"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/><path d="M7 7l4 4M7 11V7h4"/>')))
+  const miniDragRegion = h('div', { class: 'single-view-pip-drag', 'aria-hidden': 'true' })
+  let miniHovered = false
+  function revealMiniControls() {
+    if (!movablePlayerView || !pipActive) return
+    miniControls.classList.add('visible')
+  }
+  function hideMiniControls() {
+    if (!miniControls.querySelector(':focus-visible')) miniControls.classList.remove('visible')
+  }
+  const removePiPHoverListener = window.goTvDesktop.onPiPHover((inside) => {
+    miniHovered = inside
+    if (inside) revealMiniControls()
+    else hideMiniControls()
+  })
+  const onMiniFocusOut = () => window.setTimeout(() => {
+    if (miniHovered) revealMiniControls()
+    else hideMiniControls()
+  }, 0)
+  window.addEventListener('pointerenter', revealMiniControls)
+  window.addEventListener('pointermove', revealMiniControls)
+  window.addEventListener('pointerdown', revealMiniControls)
+  window.addEventListener('keydown', revealMiniControls)
+  miniControls.addEventListener('focusin', revealMiniControls)
+  miniControls.addEventListener('focusout', onMiniFocusOut)
+
+  const el = h('div', { class: 'screen player' }, video, jioFrame, hud, loading, panel, errCard, fallbackToast, pipCover, miniDragRegion, miniControls)
+
+  function updatePiPButton() {
+    if (movablePlayerView) {
+      document.documentElement.classList.toggle('single-view-pip', pipActive)
+      if (pipActive && miniHovered) revealMiniControls()
+      else miniControls.classList.remove('visible')
+    }
+    pipB.lastChild!.textContent = pipActive ? 'Exit' : 'PiP'
+    pipCover.classList.toggle('hide', !pipActive || movablePlayerView)
+    pipB.setAttribute('aria-label', pipActive ? 'Exit Picture in Picture' : 'Enter Picture in Picture')
+    pipB.setAttribute('aria-disabled', pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)) ? 'true' : 'false')
+    pipB.classList.toggle('disabled', pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)))
+  }
+
+  const currentPiPSource = () => embeddedPlayer ? 'jio' as const : 'free' as const
+  async function requestPiP(action: 'enter' | 'exit' | 'state') {
+    const source = action === 'enter' ? currentPiPSource() : pipOwner?.source || currentPiPSource()
+    const channelId = source === 'jio' ? (action === 'enter' ? channels[index].id : pipOwner?.channelId || channels[index].id) : undefined
+    const streamUrl = source === 'free' && action === 'enter' ? engine.ch?.url : undefined
+    return window.goTvDesktop.pictureInPicture(source, action, channelId, streamUrl)
+  }
+
+  function finishPiPLeave() {
+    const wasActive = pipActive
+    pipActive = false; pipOwner = null; updatePiPButton()
+    if (wasActive && !disposed) reveal(false)
+    if (wasActive && !pipLeaving && !disposed && !movablePlayerView) {
+      App.restoreBackgroundPlayer()
+      void window.goTvDesktop.restorePlayerWindow()
+    }
+  }
+  function onPiPLeave() {
+    const owner = pipOwner
+    if (owner && !pipLeaving) {
+      void window.goTvDesktop.pictureInPicture(owner.source, 'state', owner.channelId).then((state) => {
+        if (!state.active && pipOwner === owner) finishPiPLeave()
+      }).catch(() => {})
+      return
+    }
+    finishPiPLeave()
+  }
+  video.addEventListener('enterpictureinpicture', () => { pipActive = true; updatePiPButton() })
+  video.addEventListener('leavepictureinpicture', onPiPLeave)
+  const onJioPiPMessage = (event: MessageEvent) => {
+    if (!embeddedPlayer || event.origin !== 'http://127.0.0.1:5001' || event.source !== jioFrame.contentWindow) return
+    if (event.data?.type !== 'go-tv-picture-in-picture' || !['enterpictureinpicture', 'leavepictureinpicture'].includes(event.data.event)) return
+    const channelId = channels[index].id, currentGeneration = gen
+    void window.goTvDesktop.pictureInPicture('jio', 'state', channelId).then((result) => {
+      if (disposed || gen !== currentGeneration || channels[index].id !== channelId) return
+      if (result.active) { pipActive = true; updatePiPButton() }
+      else onPiPLeave()
+    }).catch(() => {})
+  }
+  window.addEventListener('message', onJioPiPMessage)
+  const removePiPClosedListener = window.goTvDesktop.onPictureInPictureClosed(({ source, channelId, stopped }) => {
+    if (disposed || pipOwner?.source !== source || (source === 'jio' && pipOwner.channelId !== channelId)) return
+    if (stopped) {
+      pipStopping = true
+      pipActive = false; pipOwner = null; updatePiPButton()
+      if (App.name === 'player' && App.screen?.el === el) App.goNow('home')
+      else App.stopBackgroundPlayer()
+      return
+    }
+    onPiPLeave()
+  })
+  const removePiPReturnListener = window.goTvDesktop.onPictureInPictureReturn(async () => {
+    if (disposed || !pipActive) return
+    suppressAutomaticPiPUntil = Date.now() + 1500
+    App.restoreBackgroundPlayer()
+  })
+
+  async function exitPiP() {
+    await pipFlight.catch(() => {})
+    if (pipExitFlight) return pipExitFlight
+    if (!pipActive) return
+    pipExitFlight = (async () => {
+      pipBusy = pipLeaving = true; updatePiPButton()
+      try { await requestPiP('exit') } catch { /* source can disappear during navigation */ }
+      pipActive = false; pipOwner = null; pipBusy = pipLeaving = false; updatePiPButton()
+      if (!disposed) reveal(false)
+    })()
+    try { await pipExitFlight } finally { pipExitFlight = null }
+  }
+
+  async function enterPiP(automatic = false): Promise<boolean> {
+    if (pipActive) return true
+    if (pipBusy) { await pipFlight.catch(() => false); return pipActive }
+    if (embeddedPlayer ? !jioPlaying : video.readyState < 2) {
+      if (!automatic) notifyFallback('Wait for the video to start.')
+      return false
+    }
+    pipBusy = true; updatePiPButton(); bump()
+    pipFlight = (async () => {
+      try {
+        if (aspectFullscreen) { aspect = 0; applyAspect(); labels(); await fullscreenUpdate }
+        const result = await requestPiP('enter')
+        pipActive = result.active
+        if (result.active) pipOwner = { source: currentPiPSource(), channelId: embeddedPlayer ? channels[index].id : undefined }
+        if (result.active) hideHud()
+        if (!result.active && !automatic) notifyFallback(result.error || 'Picture in Picture could not open.')
+        return result.active
+      } catch (error) {
+        if (!automatic) notifyFallback(String((error as Error).message || 'Picture in Picture could not open.'))
+        return false
+      }
+      finally { pipBusy = false; updatePiPButton() }
+    })()
+    return pipFlight
+  }
+
+  async function togglePiP() {
+    if (pipBusy) return
+    if (pipActive) await exitPiP()
+    else await enterPiP()
+  }
+
+  const onWindowBlur = () => {
+    if (!disposed && Date.now() >= suppressAutomaticPiPUntil && App.name === 'player' && App.screen?.el === el) void enterPiP(true)
+  }
+  const onVisibilityChange = () => { if (document.hidden) onWindowBlur() }
+  const removeWindowBlurListener = window.goTvDesktop.onWindowBlur(onWindowBlur)
+  window.addEventListener('blur', onWindowBlur)
+  document.addEventListener('visibilitychange', onVisibilityChange)
 
   function toggleAspect() {
     aspect = aspect === 0 ? 1 : 0
@@ -101,11 +322,15 @@ export function playerScreen(p: Params): Screen {
   }
 
   function updateSoundControls() {
+    miniPlayButton.replaceChildren(miniSvg(paused ? miniPlayIcon : miniPauseIcon))
+    miniPlayButton.title = paused ? 'Play' : 'Pause'
+    miniPlayButton.setAttribute('aria-label', miniPlayButton.title)
     volumeRange.value = String(Math.round(volume * 100))
     muteB.setAttribute('aria-label', muted ? 'Unmute' : 'Mute')
     muteB.replaceChild(icon(muted ? 'mute' : 'audio', 24), muteB.firstChild!)
     playB.lastChild!.textContent = paused ? 'Play' : 'Pause'
     playB.replaceChild(icon(paused ? 'play' : 'pause', 24), playB.firstChild!)
+    updateNativeMediaSession()
   }
 
   function applyJioState(state: JioPlayerState) {
@@ -132,6 +357,8 @@ export function playerScreen(p: Params): Screen {
     else if (paused) video.pause()
     else void video.play().catch(() => { paused = true; updateSoundControls() })
   }
+  video.addEventListener('play', () => { paused = false; updateSoundControls() })
+  video.addEventListener('pause', () => { paused = true; updateSoundControls() })
 
   async function toggleMute() {
     muted = !muted; updateSoundControls(); bump()
@@ -148,6 +375,8 @@ export function playerScreen(p: Params): Screen {
   })
   video.addEventListener('play', () => { if (!embeddedPlayer) { paused = false; updateSoundControls() } })
   video.addEventListener('pause', () => { if (!embeddedPlayer) { paused = true; updateSoundControls() } })
+  video.addEventListener('loadeddata', updatePiPButton)
+  video.addEventListener('emptied', updatePiPButton)
   el.addEventListener('pointermove', (event) => {
     if ((event.pointerType === 'mouse' || event.pointerType === 'pen') && Date.now() >= suppressPointerRevealUntil) reveal(false)
   })
@@ -230,9 +459,12 @@ export function playerScreen(p: Params): Screen {
     if (!ch || ch.url || !embeddedPlayer || metrics.channelId !== ch.id) return
     if (!volumeRange.matches(':active')) { volume = metrics.volume; muted = metrics.muted; updateSoundControls() }
     if (metrics.state === 'playing') {
+      const wasPlaying = jioPlaying
       jioPlaying = true
+      updatePiPButton()
       loading.textContent = ''
       paused = false; updateSoundControls()
+      if (!wasPlaying) updateNativeMediaSession(true)
       clearTimeout(jioFailureTimer)
       if (pendingFallbackNotice) { notifyFallback(pendingFallbackNotice); pendingFallbackNotice = '' }
     } else if (metrics.state === 'paused') {
@@ -245,6 +477,7 @@ export function playerScreen(p: Params): Screen {
 
   engine.onFirstFrame = () => {
     paused = false; updateSoundControls()
+    updatePiPButton()
     loading.textContent = ''; video.style.opacity = '1'; Catalog.clearBad(channels[index].id); retries = 0; freeBackupStarting = false
     clearTimeout(freeFailureTimer)
     if (pendingFallbackNotice) { notifyFallback(pendingFallbackNotice); pendingFallbackNotice = '' }
@@ -269,7 +502,7 @@ export function playerScreen(p: Params): Screen {
 
   // ---- hud
   const hudOn = () => !hud.classList.contains('hide')
-  const HUD_IDLE_MS = 5_000
+  const HUD_IDLE_MS = document.documentElement.classList.contains('desktop-ui') ? 3_000 : 5_000
   function reveal(sticky: boolean) {
     clearTimeout(hideTimer); hud.classList.remove('hide')
     clearInterval(tickTimer); tickTimer = window.setInterval(progress, 15000)
@@ -282,7 +515,11 @@ export function playerScreen(p: Params): Screen {
     }
   }
   function bump() { if (hudOn()) { clearTimeout(hideTimer); hideTimer = window.setTimeout(hideHud, HUD_IDLE_MS) } }
-  function progress() { const pr = program; if (!pr) return; (bar.firstChild as HTMLElement).style.width = Math.max(0, Math.min(1, (Date.now() - pr.start) / Math.max(1, pr.end - pr.start))) * 100 + '%' }
+  function progress() {
+    const pr = program
+    if (pr) (bar.firstChild as HTMLElement).style.width = Math.max(0, Math.min(1, (Date.now() - pr.start) / Math.max(1, pr.end - pr.start))) * 100 + '%'
+    if (!pr || Date.now() > pr.end) refreshGuide()
+  }
   function setMeta(s: string) { pmeta.textContent = s }
   function labels() {
     const ch = channels[index]
@@ -302,9 +539,12 @@ export function playerScreen(p: Params): Screen {
     jioFrame.src = 'about:blank'
     video.style.display = ch.url ? '' : 'none'
     video.style.opacity = '0'
+    jioPlaying = false; updatePiPButton()
+    jioMediaDetailsKey = ''
     clear(logoSlot); logoSlot.appendChild(logoBox(ch, 64)); chName.textContent = Catalog.label(ch); chNum.textContent = String(Catalog.numberOf(ch))
     ptitle.textContent = Catalog.label(ch); setMeta('Loading…'); tStart.textContent = tEnd.textContent = ''; (bar.firstChild as HTMLElement).style.width = '0%'
     labels(); reveal(true); loading.textContent = 'Loading…'
+    updateNativeMediaSession()
   }
   function showInfo(focusControls = false) {
     const ch = channels[index]
@@ -379,19 +619,23 @@ export function playerScreen(p: Params): Screen {
     jioFrame.src = 'about:blank'
     jioFrame.classList.add('hide')
     errorShown = true; errTitle.textContent = t; errMsg.textContent = m; errCard.classList.remove('hide'); clearTimeout(hideTimer); hud.classList.add('hide'); panel.classList.add('hide'); panelOpen = false; el.classList.remove('panel-open')
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none'
     setFocus(retryB)
   }
-  function hideError() { errorShown = false; errCard.classList.add('hide') }
+  function hideError() { if (errorShown && focused() && errCard.contains(focused())) setFocus(null); errorShown = false; errCard.classList.add('hide') }
 
   // ---- playback
   async function tune(i: number) {
+    const tuningGeneration = ++gen
+    await exitPiP()
+    if (tuningGeneration !== gen || disposed) return
     if (frameLoadHandler) { jioFrame.removeEventListener('load', frameLoadHandler); frameLoadHandler = null }
     index = (i + channels.length) % channels.length
-    const ch = channels[index]; const g = ++gen
+    const ch = channels[index]; const g = gen
     clearTimeout(jioFailureTimer); jioPlaying = false
     clearTimeout(freeFailureTimer)
     if (ch.id !== lastId) { retries = 0; activeFreeBackup = false; freeBackupStarting = false; pendingFallbackNotice = ''; aspect = aspect } // new channel: fresh retry budget
-    hideError(); lastId = ch.id; program = null; upcoming = null
+    hideError(); lastId = ch.id; program = null; upcoming = null; lastGuideCheck = 0
     showLoading()
     try {
       if (!ch.url && ch.premium) {
@@ -408,6 +652,8 @@ export function playerScreen(p: Params): Screen {
       const r = cached && Date.now() - cached.at < 90_000 ? cached : await resolve(ch)
       if (g !== gen) return
       program = r.cur; upcoming = r.nxt; Catalog.pushRecent(ch.id)
+      updateNativeMediaSession()
+      if (ch.url) refreshGuide()
       if (r.embedded) {
         engine.stop()
         video.style.display = 'none'
@@ -427,6 +673,7 @@ export function playerScreen(p: Params): Screen {
                   await controlJio('mute', muted)
                   await controlJio('aspect', ASPECTS[aspect][0])
                   await controlJio('play')
+                  updateNativeMediaSession(true)
                   return
                 }
               } catch { /* the player frame is not ready yet */ }
@@ -478,11 +725,14 @@ export function playerScreen(p: Params): Screen {
   }
 
   tune(index)
+  updatePiPButton()
 
   return {
     el,
     mount() { applyAspect() },
-    unmount() { gen++; if (aspectFullscreen) { aspectFullscreen = false; ++fullscreenGeneration; fullscreenUpdate = fullscreenUpdate.then(() => window.goTvDesktop.setFullscreen(false)).catch(() => {}) } if (frameLoadHandler) jioFrame.removeEventListener('load', frameLoadHandler); engine.stop(); jioFrame.src = 'about:blank'; clearTimeout(hideTimer); clearTimeout(jioFailureTimer); clearTimeout(freeFailureTimer); clearTimeout(fallbackToastTimer); removePlayerMetricsListener(); clearInterval(tickTimer) },
+    beforeLeave: async (next) => { if (pipStopping) return; if (next === 'player') await exitPiP(); else await enterPiP(true) },
+    keepAlive: () => pipActive,
+    unmount() { disposed = true; gen++; if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none' } if (pipActive) void exitPiP(); window.removeEventListener('message', onJioPiPMessage); removePiPClosedListener(); removePiPReturnListener(); removePiPHoverListener(); window.removeEventListener('blur', onWindowBlur); removeWindowBlurListener(); document.removeEventListener('visibilitychange', onVisibilityChange); window.removeEventListener('pointerenter', revealMiniControls); window.removeEventListener('pointermove', revealMiniControls); window.removeEventListener('pointerdown', revealMiniControls); window.removeEventListener('keydown', revealMiniControls); miniControls.removeEventListener('focusin', revealMiniControls); miniControls.removeEventListener('focusout', onMiniFocusOut); if (aspectFullscreen) { aspectFullscreen = false; ++fullscreenGeneration; fullscreenUpdate = fullscreenUpdate.then(() => window.goTvDesktop.setFullscreen(false)).catch(() => {}) } if (frameLoadHandler) jioFrame.removeEventListener('load', frameLoadHandler); engine.stop(); jioFrame.src = 'about:blank'; clearTimeout(hideTimer); clearTimeout(jioFailureTimer); clearTimeout(freeFailureTimer); clearTimeout(fallbackToastTimer); removePlayerMetricsListener(); clearInterval(tickTimer) },
     onBack() {
       if (panelOpen) { closePanel(); return true }
       if (errorShown) { leave(); return true }
@@ -490,7 +740,14 @@ export function playerScreen(p: Params): Screen {
       leave(); return true
     },
     onKey(a) {
-      if (panelOpen || errorShown) return false // let the sheet / error buttons handle focus
+      if (errorShown) {
+        if (a.type === 'chUp' || a.type === 'chDown' || (a.type === 'dir' && (a.dir === 'up' || a.dir === 'down'))) {
+          void tune(index + (a.type === 'chUp' || (a.type === 'dir' && a.dir === 'up') ? -1 : 1))
+          return true
+        }
+        return false // keep the error buttons available for other keys
+      }
+      if (panelOpen) return false // let the sheet handle focus
       if (focused() === volumeRange && a.type === 'dir' && (a.dir === 'left' || a.dir === 'right')) {
         volumeRange.value = String(Math.max(0, Math.min(100, Number(volumeRange.value) + (a.dir === 'right' ? 5 : -5))))
         volumeRange.dispatchEvent(new Event('input'))

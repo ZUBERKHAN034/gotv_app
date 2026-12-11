@@ -11,12 +11,22 @@ let keyHandler: ((a: Action, e: KeyboardEvent) => boolean) | null = null
 const visible = (el: HTMLElement) => !!(el.offsetWidth || el.offsetHeight) && getComputedStyle(el).visibility !== 'hidden'
 export const focusables = (r: ParentNode = root || document): HTMLElement[] => Array.from(r.querySelectorAll<HTMLElement>('[data-f]')).filter(visible)
 
-export function setRoot(el: HTMLElement | null) { root = el }
+export function setRoot(el: HTMLElement | null) {
+  if (root !== el && document.documentElement.classList.contains('desktop-ui')) {
+    document.documentElement.classList.remove('keyboard-nav')
+    document.documentElement.classList.add('pointer-nav')
+    current?.classList.remove('focus')
+  }
+  root = el
+}
 
 export function setFocus(el: HTMLElement | null) {
   if (current && current !== el) { current.classList.remove('focus'); current.dispatchEvent(new CustomEvent('vblur')) }
   current = el
-  if (el) { el.classList.add('focus'); el.dispatchEvent(new CustomEvent('vfocus')) }
+  if (el) {
+    el.classList.toggle('focus', !document.documentElement.classList.contains('desktop-ui') || document.documentElement.classList.contains('keyboard-nav'))
+    el.dispatchEvent(new CustomEvent('vfocus'))
+  }
 }
 export const focused = () => current
 
@@ -29,6 +39,10 @@ export function focusFirst(selector?: string) {
 export function move(dir: Dir): boolean {
   const all = focusables()
   if (!current || all.indexOf(current) < 0) { setFocus(all[0] || null); return !!all[0] }
+  if (document.documentElement.classList.contains('desktop-ui') && !current.classList.contains('focus')) {
+    setFocus(current)
+    return true
+  }
   const r = current.getBoundingClientRect()
   const others = all.filter((e) => e !== current)
   const cands: Cand[] = others.map((e, i) => { const b = e.getBoundingClientRect(); return { id: String(i), rect: { left: b.left, top: b.top, right: b.right, bottom: b.bottom } } })
@@ -72,11 +86,16 @@ export function install(opts: { onBack: () => boolean; onKey?: (a: Action, e: Ke
     if (!a || a.type !== 'ok') return
     clearTimeout(holdTimer); e.preventDefault()
     if (eatUp) { eatUp = false; return }
-    if (!held && !(keyHandler && keyHandler(a, e)) && current) current.click()
+    if (!held && !(keyHandler && keyHandler(a, e)) && current &&
+      (!document.documentElement.classList.contains('desktop-ui') || current.classList.contains('focus'))) current.click()
     held = false
   })
   // Desktop pointer hover focuses items; native click handlers activate them.
-  document.addEventListener('pointermove', () => { document.documentElement.classList.add('pointer-nav'); document.documentElement.classList.remove('keyboard-nav') }, { passive: true });
+  document.addEventListener('pointermove', () => {
+    document.documentElement.classList.add('pointer-nav')
+    document.documentElement.classList.remove('keyboard-nav')
+    current?.classList.remove('focus')
+  }, { passive: true })
   // Pointer hover never moves focus. Wheel gestures navigate vertically when the content has no native scroller.
   // Pointer hover never changes keyboard focus; scroll areas handle wheel input directly.
 }

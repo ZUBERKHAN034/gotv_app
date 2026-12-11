@@ -13,6 +13,7 @@ import { VERSION } from '../version'
 import { App, navTabs, startTab, dialog, type Screen } from './app'
 import { fmtTime } from './widgets'
 import { countryFlag, countryName } from '../countries'
+import { presetOf } from '../playlist-sources'
 
 /** Settings: Library, Account, About. Every row does something real. Port of SettingsActivity. */
 /** [selected] is set only for the rows of a one-of-many choice: it shows a tick on the chosen row instead of an arrow. */
@@ -35,11 +36,12 @@ export function settingsScreen(p?: { cat?: number }): Screen {
 
   const checked = () => { const t = Number(Store.str('okAt') || 0); return t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + fmtTime(t) : 'never' }
   const freeChecked = () => { const t = Number(Store.str('freeCheckedAt') || 0); return t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + fmtTime(t) : 'never' }
-  const langSummary = () => { const l = Store.langs; if (!l.length) return 'All'; const n = l.map((x) => LANGUAGES[x]).filter(Boolean).sort(); return n.length <= 2 ? n.join(', ') : n.length + ' languages' }
+  const langSummary = () => { const n = Store.jioAvailable ? Store.langs.map((x) => LANGUAGES[x]).filter(Boolean).sort() : Store.freeLangs; return n.length ? (n.length <= 2 ? n.join(', ') : n.length + ' languages') : 'All' }
   const playlistName = () => {
     const u = Free.loadedUrl || Store.playlistUrl
     if (u === 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_india.m3u8') return 'India · Free-TV'
-    const source = u.includes('AdeelWajid/iptv_validated_list/') ? 'Validated' : u.startsWith('https://iptv-org.github.io/iptv/') ? 'IPTV-org' : ''
+    const preset = presetOf(u)
+    const source = preset?.source === 'validated' ? 'Validated' : preset?.source === 'iptv-org' ? 'IPTV-org' : ''
     if (source) {
       if (u.endsWith('/playlist.m3u') || u.endsWith('/index.m3u')) return `All countries · ${source}`
       const code = /\/countries\/([a-z]{2})\.m3u$/.exec(u)?.[1]
@@ -69,14 +71,14 @@ export function settingsScreen(p?: { cat?: number }): Screen {
     { label: 'Free TV', icon: 'list', intro: 'Public playlists and programme guides. No Jio TV sign-in needed.', rows: () => [
       { label: 'Playlist source', desc: 'Choose a country and playlist source, or paste an M3U link.', value: playlistName(), act: () => App.go('playlist') },
       { label: 'Programme guides', desc: 'Add XMLTV guide data for Free TV channels.', act: () => App.go('freeguide') },
-      { label: 'Refresh Free TV channels', desc: Free.error || 'Reload the current public playlist.', value: Free.loading ? 'Loading…' : `${Free.channels.length} channels · Checked ${freeChecked()}`, actionIcon: 'refresh', busy: Free.loading, act: () => { void Free.load(true, () => render()).then(() => FreeFallback.load(Free.channels, Free.catalogSource)) } },
+      { label: 'Refresh Free TV channels', desc: Free.error || 'Reload the current public playlist.', value: Free.loading ? 'Loading…' : `${Free.channels.length} channels · Checked ${freeChecked()}`, actionIcon: 'refresh', busy: Free.loading, act: () => { void Free.load(true, () => render()).then(() => { void FreeFallback.load(Free.channels, Free.catalogSource); if (!Store.jioAvailable) void Free.loadCountryLanguages(() => render()) }) } },
     ] },
     ...(Store.jioAvailable ? [{ label: 'Jio TV', icon: 'play', intro: 'Your Jio TV account and live channels.', rows: () => [
       ...(jio ? [{ label: 'Refresh Jio TV channels', desc: 'Reload channels and recheck premium access as you browse.', value: Catalog.scanning ? `Checking ${Catalog.scanned}/${Catalog.all.length}` : 'Checked ' + checked(), actionIcon: 'refresh', busy: Catalog.scanning, act: () => { if (!Catalog.scanning) Catalog.start(true) } }] : []),
       jio
         ? { label: 'Disconnect Jio TV account', desc: 'Sign out and remove Jio TV channels from this app.', value: signOutState, actionIcon: 'logout', destructive: true,
           act: () => dialog('Disconnect Jio TV?', 'Your Free TV channels will still be available.', 'Cancel', 'Disconnect', () => { void signOut() }) }
-        : { label: 'Connect Jio TV account', desc: 'Sign in with your Jio mobile number to watch channels on your plan.', act: () => App.go('login', { add: true }) },
+        : { label: 'Connect Jio TV account', desc: 'Sign in with your Jio mobile number to watch channels on your plan.', act: () => App.go('login', { returnTo: 'settings' }) },
     ] }] : []) as Cat[],
     { label: 'About', icon: 'info', intro: 'App and playback diagnostics.', rows: () => [
       { label: 'App version', value: VERSION, kind: 'info' },

@@ -191,10 +191,18 @@ export class VList<T> {
     for (let i = from; i <= to; i++) {
       if (this.rows.has(i)) continue
       const r = this.o.render(this.items[i], i)
-      r.style.top = i * rh + 'px'; r.setAttribute('data-f', ''); r.classList.add('row')
+      r.style.top = i * rh + 4 + 'px'; r.setAttribute('data-f', ''); r.classList.add('row')
+      r.classList.toggle('selected', i === this.index)
       r.addEventListener('click', () => { this.index = i; this.o.onOpen(this.items[i], i) })
       r.addEventListener('vhold', () => { if (this.o.onHold) this.o.onHold(this.items[i], i) })
-      r.addEventListener('vfocus', () => { this.index = i; this.o.onFocus && this.o.onFocus(this.items[i], i) })
+      r.addEventListener('vfocus', () => {
+        this.index = i
+        this.rows.forEach((row, rowIndex) => row.classList.toggle('selected', rowIndex === i))
+        this.o.onFocus && this.o.onFocus(this.items[i], i)
+      })
+      r.addEventListener('pointerenter', () => {
+        if (document.documentElement.classList.contains('desktop-ui')) setFocus(r)
+      })
       this.inner.appendChild(r); this.rows.set(i, r)
     }
   }

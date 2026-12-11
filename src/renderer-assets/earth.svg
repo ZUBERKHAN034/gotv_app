@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120">
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#39b8ed"/>
+      <stop offset="1" stop-color="#1976c3"/>
+    </linearGradient>
+    <linearGradient id="land" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a9d95f"/>
+      <stop offset="1" stop-color="#3bb872"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sea)" d="M0 0h160v120H0z"/>
+  <g fill="url(#land)">
+    <path d="M0 9 17 6 28 12 38 9 48 17 44 24 33 25 27 34 18 37 13 46 0 49Z"/>
+    <path d="m17 51 17-3 13 8 8 15-6 10-4 15-10 21-10 3-4-18-9-14-5-18Z"/>
+    <path d="m55 0 27 0 10 8 20-3 15 11 19 2 14 16v16l-12 3-15-6-10 4-11-10-14 3-10-10-12 4-8-12-15-2-7-11Z"/>
+    <path d="m68 45 21-2 18 8 7 17-8 12-5 20-12 20H73l-7-21-7-17 1-20Z"/>
+    <path d="m129 82 18-2 13 9v31h-19l-14-17Z"/>
+  </g>
+  <g fill="#d8e98b" opacity=".85">
+    <path d="m8 15 9-3 7 6-8 7-8-3Z"/>
+    <path d="m79 52 9-3 11 5-7 7-10-2Z"/>
+    <path d="m136 87 10-3 10 8-7 7-11-3Z"/>
+  </g>
+</svg>

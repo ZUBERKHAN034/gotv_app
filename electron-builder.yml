@@ -8,9 +8,12 @@ files:
   - dist/**
   - renderer/app.js
   - renderer/index.html
+  - renderer/free-pip.html
+  - renderer/free-pip.js
   - renderer/theme.css
   - renderer/desktop.css
   - renderer/go-tv-icon.svg
+  - renderer/earth.png
   - renderer/UPSTREAM-LICENSE.txt
   - renderer/GO-TV-LICENSE.txt
   - renderer/FLAG-ICONS-LICENSE.txt

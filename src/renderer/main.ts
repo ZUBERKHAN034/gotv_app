@@ -40,5 +40,22 @@ import { logoBox } from './ui/widgets'
 ;(window as any).__v = { Api, Catalog, Free, logoBox, resolve, App } // debugging hook (used by the emulator test scripts)
 
 Platform.init()
-App.start()
+if (new URLSearchParams(location.search).has('playerView')) {
+  window.goTvDesktop.onPlayerViewInit((value) => {
+    try {
+      const params = value as any
+      if (params.viewCatalog) {
+        Free.channels = params.viewCatalog.free || []
+        Catalog.all = params.viewCatalog.jio || []
+        Catalog.playable.clear()
+        Catalog.all.forEach((channel) => Catalog.playable.add(channel.id))
+        Catalog.loadSavedFavourites()
+      }
+      App.startPlayerView(params)
+    } catch (error) { console.error('Invalid player view parameters', error) }
+  })
+} else {
+  window.goTvDesktop.onPlayerViewNavigate((name, params) => App.go(name as any, params))
+  App.start()
+}
 

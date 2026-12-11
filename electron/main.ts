@@ -1,10 +1,10 @@
-import { app, BrowserWindow, components, dialog, ipcMain, Menu, session, webFrameMain, type MessageBoxOptions } from 'electron';
+import { app, BrowserWindow, components, dialog, ipcMain, Menu, screen, session, webFrameMain, WebContentsView, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DesktopChannel, DesktopProgram, DesktopRuntime, JioPlayerAction, JioPlayerState, PlayerMetrics } from '../shared/contracts';
+import type { DesktopChannel, DesktopProgram, DesktopRuntime, JioPlayerAction, JioPlayerState, PictureInPictureAction, PictureInPictureResult, PictureInPictureSource, PlayerMediaDetails, PlayerMetrics } from '../shared/contracts';
 import { JioTVGoService } from './services/jiotv-go';
 import { FreeEpgService } from './services/free-epg';
 import { checkPremiumEntitlement } from './services/premium-entitlement';
@@ -25,9 +25,470 @@ const isLicensePath = (url: string): boolean => {
   return /\/live\/key\//.test(pathname) || pathname === '/drm';
 };
 let mainWindow: BrowserWindow | null = null;
+let playerView: WebContentsView | null = null;
 let startupComplete = false;
 const playerAudioPreferences = new Map<string, string[]>();
 const playerFrames = new Map<string, Electron.WebFrameMain>();
+let pictureInPictureBusy = false;
+let pictureInPictureOwner: { source: PictureInPictureSource; channelId?: string } | null = null;
+let jioMiniWindow: BrowserWindow | null = null;
+let jioMiniChannelId: string | null = null;
+let freeMiniWindow: BrowserWindow | null = null;
+let freeMiniStreamUrl: string | null = null;
+let warmPiPTimer: NodeJS.Timeout | null = null;
+let pipReturning = false;
+let pipReturnRequestId = 0;
+let activationReturnTimer: NodeJS.Timeout | null = null;
+let pipBrowsingMain = false;
+let quitConfirmationPending = false;
+let quitConfirmed = false;
+
+async function confirmQuit(): Promise<void> {
+  const window = mainWindow;
+  if (!window || window.isDestroyed()) { app.quit(); return; }
+  if (quitConfirmationPending) return;
+  quitConfirmationPending = true;
+  try {
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'question', buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0,
+      title: 'Quit GO TV?', message: 'Quit GO TV?', detail: 'Any playing stream will stop.',
+    });
+    if (response === 1 && !window.isDestroyed()) {
+      quitConfirmed = true;
+      app.quit();
+    }
+  } finally {
+    quitConfirmationPending = false;
+  }
+}
+
+function scheduleActivatedPlayerReturn(): void {
+  if (activationReturnTimer) clearTimeout(activationReturnTimer);
+  if (!activePiPWindow()) return;
+  activationReturnTimer = setTimeout(() => {
+    activationReturnTimer = null;
+    const main = mainWindow;
+    const mini = activePiPWindow();
+    if (!pipBrowsingMain && main && !main.isDestroyed() && main.isVisible() && !main.isMinimized() && mini && !mini.isDestroyed()) {
+      void returnFromPiP(mini);
+    }
+  }, 900);
+  activationReturnTimer.unref();
+}
+
+function clearWarmPiPTimer(): void {
+  if (warmPiPTimer) clearTimeout(warmPiPTimer);
+  warmPiPTimer = null;
+}
+
+function keepPiPVisibleAcrossSpaces(): void {
+  if (process.platform !== 'darwin') return;
+  setTimeout(() => {
+    const mini = activePiPWindow();
+    if (mini && !mini.isDestroyed() && !pipReturning) mini.showInactive();
+  }, 150).unref();
+}
+
+function parkPiPWindow(mini: BrowserWindow, source: PictureInPictureSource, channelId?: string): void {
+  if (mini.isDestroyed()) return;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setAudioMuted(false);
+  mini.webContents.setAudioMuted(true);
+  mini.hide();
+  pictureInPictureOwner = null;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('player:picture-in-picture-closed', { source, channelId });
+  clearWarmPiPTimer();
+  warmPiPTimer = setTimeout(() => {
+    warmPiPTimer = null;
+    if (!mini.isDestroyed() && !mini.isVisible()) mini.close();
+  }, 120_000);
+  warmPiPTimer.unref();
+}
+
+function createPiPWindow(): BrowserWindow {
+  const displayId = screen.getDisplayMatching(mainWindow!.getBounds()).id;
+  const mini = new BrowserWindow({
+    title: 'GO TV', width: 480, height: 300, minWidth: 320, minHeight: 200,
+    frame: false, fullscreenable: false, maximizable: false,
+    ...(process.platform === 'darwin' ? { type: 'panel' as const, acceptFirstMouse: true } : {}),
+    alwaysOnTop: true, skipTaskbar: process.platform === 'win32', autoHideMenuBar: true, show: false,
+    backgroundColor: '#000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'pip-preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false,
+    },
+  });
+  mini.setAspectRatio(16 / 9);
+  mini.on('enter-full-screen', () => {
+    if (!mini.isDestroyed()) mini.setFullScreen(false);
+  });
+  mini.webContents.on('enter-html-full-screen', () => {
+    if (!mini.isDestroyed()) void mini.webContents.executeJavaScript('document.exitFullscreen()').catch(() => {});
+  });
+  mini.setAlwaysOnTop(true, process.platform === 'darwin' ? 'floating' : 'normal');
+  if (process.platform === 'darwin') mini.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  else if (process.platform === 'linux') mini.setVisibleOnAllWorkspaces(true);
+  mini.setMovable(true);
+  const placeAtBottomRight = (): void => {
+    if (mini.isDestroyed()) return;
+    const display = screen.getAllDisplays().find((item) => item.id === displayId) ?? screen.getPrimaryDisplay();
+    const area = display.workArea;
+    const [width, height] = mini.getSize();
+    const x = area.x + Math.max(0, area.width - width - 20);
+    const y = area.y + Math.max(0, area.height - height - 20);
+    mini.setPosition(x, y);
+  };
+  const keepOnScreen = (): void => {
+    if (mini.isDestroyed()) return;
+    const bounds = mini.getBounds();
+    const area = screen.getDisplayMatching(bounds).workArea;
+    const x = Math.max(area.x, Math.min(bounds.x, area.x + Math.max(0, area.width - bounds.width)));
+    const y = Math.max(area.y, Math.min(bounds.y, area.y + Math.max(0, area.height - bounds.height)));
+    if (x !== bounds.x || y !== bounds.y) mini.setPosition(x, y);
+  };
+  let snapTimer: NodeJS.Timeout | null = null;
+  let snapping = false;
+  let recentMoves: Array<{ x: number; y: number; time: number }> = [];
+  const snapToCorner = (): void => {
+    snapTimer = null;
+    if (mini.isDestroyed() || !mini.isVisible()) return;
+    const bounds = mini.getBounds();
+    const area = screen.getDisplayMatching(bounds).workArea;
+    const first = recentMoves[0];
+    const last = recentMoves[recentMoves.length - 1];
+    const elapsed = first && last ? Math.max(1, last.time - first.time) : 1;
+    // A short projection lets a quick flick reach the intended corner even
+    // when the pointer is released before the window crosses the midpoint.
+    const projectedX = bounds.x + bounds.width / 2 + (first && last ? (last.x - first.x) / elapsed * 180 : 0);
+    const projectedY = bounds.y + bounds.height / 2 + (first && last ? (last.y - first.y) / elapsed * 180 : 0);
+    const x = projectedX < area.x + area.width / 2 ? area.x + 20 : area.x + area.width - bounds.width - 20;
+    const y = projectedY < area.y + area.height / 2 ? area.y + 20 : area.y + area.height - bounds.height - 20;
+    recentMoves = [];
+    if (Math.abs(x - bounds.x) < 2 && Math.abs(y - bounds.y) < 2) return;
+    snapping = true;
+    mini.setBounds({ x, y }, process.platform === 'darwin');
+    setTimeout(() => { snapping = false; }, process.platform === 'darwin' ? 350 : 0).unref();
+  };
+  const onMove = (): void => {
+    if (snapping || mini.isDestroyed() || !mini.isVisible()) return;
+    const bounds = mini.getBounds();
+    const now = Date.now();
+    recentMoves.push({ x: bounds.x, y: bounds.y, time: now });
+    recentMoves = recentMoves.filter((move) => now - move.time <= 160);
+    if (snapTimer) clearTimeout(snapTimer);
+    snapTimer = setTimeout(snapToCorner, 180);
+    snapTimer.unref();
+  };
+  mini.on('move', onMove);
+  mini.on('resize', keepOnScreen);
+  mini.on('blur', keepPiPVisibleAcrossSpaces);
+  let pointerInside = false;
+  const hoverTimer = setInterval(() => {
+    if (mini.isDestroyed()) return;
+    const tracking = mini.isVisible() && activePiPWindow() === mini && playerView && !playerView.webContents.isDestroyed();
+    const bounds = mini.getBounds();
+    const cursor = screen.getCursorScreenPoint();
+    const inside = !!tracking && cursor.x >= bounds.x && cursor.x < bounds.x + bounds.width
+      && cursor.y >= bounds.y && cursor.y < bounds.y + bounds.height;
+    if (inside !== pointerInside) {
+      pointerInside = inside;
+      if (playerView && !playerView.webContents.isDestroyed()) playerView.webContents.send('player:pip-hover', inside);
+    }
+  }, 75);
+  hoverTimer.unref();
+  screen.on('display-metrics-changed', keepOnScreen);
+  screen.on('display-removed', keepOnScreen);
+  mini.on('closed', () => {
+    if (snapTimer) clearTimeout(snapTimer);
+    clearInterval(hoverTimer);
+    screen.removeListener('display-metrics-changed', keepOnScreen);
+    screen.removeListener('display-removed', keepOnScreen);
+  });
+  mini.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mini.webContents.on('will-navigate', (event) => event.preventDefault());
+  mini.webContents.on('page-title-updated', (event) => { event.preventDefault(); mini.setTitle('GO TV'); });
+  placeAtBottomRight();
+  return mini;
+}
+
+function sizePlayerView(): void {
+  if (!playerView || !mainWindow || mainWindow.isDestroyed() || pictureInPictureOwner) return;
+  const [width, height] = mainWindow.getContentSize();
+  playerView.setBounds({ x: 0, y: 0, width, height });
+}
+
+function closePlayerView(): void {
+  const view = playerView;
+  if (!view) return;
+  playerView = null;
+  pipBrowsingMain = false;
+  const mini = activePiPWindow();
+  pictureInPictureOwner = null;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.contentView.removeChildView(view);
+  if (mini && !mini.isDestroyed()) {
+    mini.contentView.removeChildView(view);
+    mini.close();
+  }
+  if (!view.webContents.isDestroyed()) view.webContents.close();
+  playerFrames.clear();
+  freeMiniWindow = null;
+  jioMiniWindow = null;
+}
+
+async function openPlayerView(params: unknown): Promise<void> {
+  if (!mainWindow || mainWindow.isDestroyed() || !params || typeof params !== 'object') throw new Error('Player window unavailable.');
+  closePlayerView();
+  pipBrowsingMain = false;
+  const view = new WebContentsView({ webPreferences: {
+    preload: path.join(__dirname, 'preload.js'), contextIsolation: true,
+    nodeIntegration: false, sandbox: true, backgroundThrottling: false,
+  } });
+  playerView = view;
+  mainWindow.contentView.addChildView(view);
+  sizePlayerView();
+  view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  view.webContents.on('did-frame-finish-load', inspectPlayerFrame);
+  view.webContents.on('will-navigate', (event, target) => {
+    try { if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', 'index.html')) event.preventDefault(); }
+    catch { event.preventDefault(); }
+  });
+  try {
+    await view.webContents.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'), { query: { playerView: '1' } });
+    if (playerView === view) {
+      view.webContents.send('player:view-init', params);
+      view.webContents.focus();
+    }
+  } catch (error) {
+    if (playerView === view) closePlayerView();
+    throw error;
+  }
+}
+
+function movePlayerViewToPiP(source: PictureInPictureSource, channelId?: string): PictureInPictureResult {
+  if (!playerView || !mainWindow || mainWindow.isDestroyed()) return { active: false, error: 'Player view unavailable.' };
+  if (pictureInPictureOwner) return { active: true };
+  const mini = createPiPWindow();
+  const view = playerView;
+  mainWindow.contentView.removeChildView(view);
+  mini.contentView.addChildView(view);
+  const [width, height] = mini.getContentSize();
+  view.setBounds({ x: 0, y: 0, width, height });
+  mini.on('resize', () => {
+    if (mini.isDestroyed() || playerView !== view) return;
+    const [w, h] = mini.getContentSize();
+    view.setBounds({ x: 0, y: 0, width: w, height: h });
+  });
+  mini.on('closed', () => { if (pictureInPictureOwner && playerView === view) closePlayerView(); });
+  pictureInPictureOwner = { source, channelId };
+  if (source === 'free') freeMiniWindow = mini;
+  else jioMiniWindow = mini;
+  mini.showInactive();
+  return { active: true };
+}
+
+function returnPlayerViewFromPiP(mini: BrowserWindow): void {
+  if (!playerView || !mainWindow || mainWindow.isDestroyed()) return;
+  const owner = pictureInPictureOwner;
+  pictureInPictureOwner = null;
+  pipBrowsingMain = false;
+  mini.contentView.removeChildView(playerView);
+  mainWindow.contentView.addChildView(playerView);
+  sizePlayerView();
+  if (owner) playerView.webContents.send('player:picture-in-picture-closed', owner);
+  mini.close();
+  freeMiniWindow = null;
+  jioMiniWindow = null;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  playerView.webContents.focus();
+}
+
+async function runFreeMiniPlayer(action: PictureInPictureAction, streamUrl?: string): Promise<PictureInPictureResult> {
+  if (action === 'state') return { active: pictureInPictureOwner?.source === 'free' && !!freeMiniWindow && !freeMiniWindow.isDestroyed() };
+  if (action === 'exit') {
+    if (!freeMiniWindow || freeMiniWindow.isDestroyed()) return { active: false };
+    parkPiPWindow(freeMiniWindow, 'free');
+    return { active: false };
+  }
+  if (!streamUrl) return { active: false, error: 'Free TV stream is still opening.' };
+  if (jioMiniWindow && !jioMiniWindow.isDestroyed() && !jioMiniWindow.isVisible()) { clearWarmPiPTimer(); jioMiniWindow.close(); }
+  const mainFrame = mainWindow!.webContents.mainFrame;
+  const originalState = await mainFrame.executeJavaScript(`(() => {
+    const video = document.querySelector('video[data-go-tv-player-video]');
+    return video && video.readyState >= 2
+      ? { volume: video.volume, muted: video.muted, paused: video.paused }
+      : null;
+  })()`) as { volume: number; muted: boolean; paused: boolean } | null;
+  if (!originalState) return { active: false, error: 'Wait for the Free TV video to start.' };
+  if (freeMiniWindow && !freeMiniWindow.isDestroyed()) {
+    if (freeMiniStreamUrl !== streamUrl) { clearWarmPiPTimer(); freeMiniWindow.close(); }
+    else {
+      const mini = freeMiniWindow;
+      clearWarmPiPTimer();
+      await mini.webContents.executeJavaScript(`(async () => {
+        const video = document.querySelector('video');
+        video.volume = ${JSON.stringify(originalState.volume)};
+        video.muted = ${JSON.stringify(originalState.muted)};
+        if (${JSON.stringify(originalState.paused)}) video.pause();
+        else await video.play();
+      })()`, true);
+      mini.webContents.setAudioMuted(false);
+      mainWindow!.webContents.setAudioMuted(true);
+      mini.showInactive();
+      mini.webContents.send('pip:playback', originalState.paused);
+      return { active: true };
+    }
+  }
+  const mini = createPiPWindow();
+  mini.webContents.setAudioMuted(true);
+  freeMiniWindow = mini;
+  freeMiniStreamUrl = streamUrl;
+  mini.on('closed', () => {
+    if (freeMiniWindow === mini) { freeMiniWindow = null; freeMiniStreamUrl = null; }
+    if (pictureInPictureOwner?.source === 'free') {
+      pictureInPictureOwner = null;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.setAudioMuted(false);
+        mainWindow.webContents.send('player:picture-in-picture-closed', { source: 'free' });
+      }
+    }
+  });
+  try {
+    await mini.loadFile(path.join(APP_ROOT, 'renderer', 'free-pip.html'));
+    await mini.webContents.executeJavaScript(`window.goTvStartFreePiP(${JSON.stringify(streamUrl)}, ${JSON.stringify(originalState.volume)}, ${JSON.stringify(originalState.muted)})`, true);
+    let ready = false;
+    for (let attempt = 0; attempt < 80 && !mini.isDestroyed(); attempt++) {
+      ready = await mini.webContents.executeJavaScript('(() => { const video = document.querySelector("video"); return !!video && !video.paused && video.readyState >= 2 && video.videoWidth > 0; })()') as boolean;
+      if (ready) break;
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    }
+    if (!ready || mini.isDestroyed()) throw new Error('Free TV stream did not start in the mini player.');
+    if (originalState.paused) await mini.webContents.executeJavaScript('document.querySelector("video")?.pause()');
+    mini.webContents.setAudioMuted(false);
+    mainWindow!.webContents.setAudioMuted(true);
+    mini.showInactive();
+    mini.webContents.send('pip:playback', originalState.paused);
+    return { active: true };
+  } catch (error) {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setAudioMuted(false);
+    if (!mini.isDestroyed()) mini.close();
+    return { active: false, error: error instanceof Error ? error.message : 'Could not open the Free TV mini player.' };
+  }
+}
+
+function notifyJioMiniClosed(channelId: string): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('player:picture-in-picture-closed', { source: 'jio', channelId });
+}
+
+function jioMiniFrame(mini: BrowserWindow, channelId: string): Electron.WebFrameMain | null {
+  return mini.webContents.mainFrame.frames.find((frame) => {
+    if (frame.isDestroyed()) return false;
+    try {
+      const url = new URL(frame.url);
+      return url.origin === SERVICE_ORIGIN && ['mpd', 'play', 'player'].some((route) => url.pathname === `/${route}/${channelId}`);
+    } catch { return false; }
+  }) ?? null;
+}
+
+async function runJioMiniPlayer(action: PictureInPictureAction, channelId: string): Promise<PictureInPictureResult> {
+  if (action === 'state') return { active: pictureInPictureOwner?.source === 'jio' && !!jioMiniWindow && !jioMiniWindow.isDestroyed() && jioMiniChannelId === channelId };
+  if (action === 'exit') {
+    if (!jioMiniWindow || jioMiniWindow.isDestroyed() || jioMiniChannelId !== channelId) return { active: false };
+    parkPiPWindow(jioMiniWindow, 'jio', channelId);
+    return { active: false };
+  }
+  const originalFrame = activePlayerFrame(channelId);
+  const originalState = await originalFrame.executeJavaScript(playerControlScript()) as JioPlayerState;
+  if (freeMiniWindow && !freeMiniWindow.isDestroyed() && !freeMiniWindow.isVisible()) { clearWarmPiPTimer(); freeMiniWindow.close(); }
+  if (jioMiniWindow && !jioMiniWindow.isDestroyed()) {
+    if (jioMiniChannelId !== channelId) { clearWarmPiPTimer(); jioMiniWindow.close(); }
+    else {
+      const mini = jioMiniWindow;
+      const frame = jioMiniFrame(mini, channelId);
+      if (frame) {
+        clearWarmPiPTimer();
+        await frame.executeJavaScript(playerControlScript('volume', originalState.volume));
+        await frame.executeJavaScript(playerControlScript('mute', originalState.muted));
+        await frame.executeJavaScript(playerControlScript(originalState.paused ? 'pause' : 'play'), true);
+        mini.webContents.setAudioMuted(false);
+        mainWindow!.webContents.setAudioMuted(true);
+        mini.showInactive();
+        mini.webContents.send('pip:playback', originalState.paused);
+        return { active: true };
+      }
+      mini.close();
+    }
+  }
+  const mini = createPiPWindow();
+  mini.webContents.setAudioMuted(true);
+  jioMiniWindow = mini;
+  jioMiniChannelId = channelId;
+  mini.on('closed', () => {
+    if (jioMiniWindow === mini) { jioMiniWindow = null; jioMiniChannelId = null; }
+    if (pictureInPictureOwner?.source === 'jio' && pictureInPictureOwner.channelId === channelId) {
+      pictureInPictureOwner = null;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setAudioMuted(false);
+      notifyJioMiniClosed(channelId);
+    }
+  });
+  try {
+    await mini.loadFile(path.join(APP_ROOT, 'renderer', 'free-pip.html'));
+    await mini.webContents.executeJavaScript(`window.goTvStartJioPiP(${JSON.stringify(`${SERVICE_ORIGIN}/mpd/${channelId}`)})`);
+    let frame: Electron.WebFrameMain | null = null;
+    for (let attempt = 0; attempt < 80 && !mini.isDestroyed(); attempt++) {
+      const candidate = jioMiniFrame(mini, channelId);
+      if (candidate) {
+        const documentReady = await candidate.executeJavaScript('!!document.head').catch(() => false) as boolean;
+        if (documentReady) { frame = candidate; break; }
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    }
+    if (!frame) throw new Error('Jio mini player did not open.');
+    await frame.executeJavaScript(`(() => {
+      const style = document.createElement('style');
+      style.textContent = ${JSON.stringify(EMBEDDED_PLAYER_CSS)};
+      document.head.appendChild(style);
+    })()`);
+    const preferences = playerAudioPreferences.get(channelId) ?? [];
+    if (preferences.length) void frame.executeJavaScript(audioSelectionScript(preferences, channelId === '164' || channelId === '562')).catch(() => {});
+    let ready = false;
+    for (let attempt = 0; attempt < 80 && !mini.isDestroyed(); attempt++) {
+      const state = await frame.executeJavaScript(playerControlScript('play'), true) as JioPlayerState;
+      if (state.ready && !state.paused) {
+        const drawable = await frame.executeJavaScript('(() => { const v = document.querySelector("video"); return !!v && v.readyState >= 2 && v.videoWidth > 0; })()') as boolean;
+        if (drawable) { ready = true; break; }
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    }
+    if (!ready || mini.isDestroyed()) throw new Error('Jio stream did not start in the mini player.');
+    await frame.executeJavaScript(playerControlScript('volume', originalState.volume));
+    await frame.executeJavaScript(playerControlScript('mute', originalState.muted));
+    if (originalState.paused) await frame.executeJavaScript(playerControlScript('pause'));
+    mini.webContents.setAudioMuted(false);
+    mainWindow!.webContents.setAudioMuted(true);
+    mini.showInactive();
+    mini.webContents.send('pip:playback', originalState.paused);
+    return { active: true };
+  } catch (error) {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setAudioMuted(false);
+    if (!mini.isDestroyed()) mini.close();
+    return { active: false, error: error instanceof Error ? error.message : 'Could not open the Jio mini player.' };
+  }
+}
+
+async function runPictureInPicture(source: PictureInPictureSource, action: PictureInPictureAction, channelId?: string, streamUrl?: string): Promise<PictureInPictureResult> {
+  if (!mainWindow || mainWindow.isDestroyed()) return { active: false, error: 'Player window closed.' };
+  if (source === 'free') {
+    const result = await runFreeMiniPlayer(action, streamUrl);
+    if (action === 'enter' && result.active) pictureInPictureOwner = { source };
+    if (action === 'exit' || (action === 'state' && !result.active && pictureInPictureOwner?.source === source)) pictureInPictureOwner = null;
+    return result;
+  }
+  const result = await runJioMiniPlayer(action, channelId!);
+  if (action === 'enter' && result.active) pictureInPictureOwner = { source, channelId };
+  if (action === 'exit' || (action === 'state' && !result.active && pictureInPictureOwner?.source === source)) pictureInPictureOwner = null;
+  return result;
+}
 
 function activePlayerFrame(channelId: string): Electron.WebFrameMain {
   const frame = playerFrames.get(channelId);
@@ -35,6 +496,17 @@ function activePlayerFrame(channelId: string): Electron.WebFrameMain {
   const url = new URL(frame.url);
   if (url.origin !== SERVICE_ORIGIN || !['mpd', 'play', 'player'].some((route) => url.pathname === `/${route}/${channelId}`)) throw new Error('Player is no longer active.');
   return frame;
+}
+
+function playerMediaDetailsScript(details: PlayerMediaDetails): string {
+  return `(() => {
+    if (!('mediaSession' in navigator) || !('MediaMetadata' in window)) return;
+    const details = ${JSON.stringify(details)};
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: details.title, artist: details.channel, album: 'GO TV · Live TV',
+      artwork: details.artwork ? [{ src: details.artwork }] : []
+    });
+  })()`;
 }
 
 function playerControlScript(action?: JioPlayerAction, value?: number | boolean | string): string {
@@ -337,6 +809,36 @@ function playbackMonitorScript(channelId: string): string {
   }))()`;
 }
 
+function inspectPlayerFrame(_event: Electron.Event, isMainFrame: boolean, frameProcessId: number, frameRoutingId: number): void {
+  if (isMainFrame) return;
+  const frame = webFrameMain.fromId(frameProcessId, frameRoutingId);
+  if (!frame || frame.isDestroyed()) return;
+  try {
+    const frameUrl = new URL(frame.url);
+    const match = frameUrl.origin === SERVICE_ORIGIN && frameUrl.pathname.match(/^\/(?:mpd|play|player)\/(\d{1,8})\/?$/);
+    if (!match) return;
+    const channelId = match[1];
+    playerFrames.set(channelId, frame);
+    void frame.executeJavaScript(`(() => {
+      let style = document.getElementById('go-tv-embedded-style');
+      if (!style) { style = document.createElement('style'); style.id = 'go-tv-embedded-style'; (document.head || document.documentElement).appendChild(style); }
+      style.textContent = ${JSON.stringify(EMBEDDED_PLAYER_CSS)};
+    })()`).catch(() => undefined);
+    const preferences = playerAudioPreferences.get(channelId) ?? [];
+    if (preferences.length) {
+      void frame.executeJavaScript(audioSelectionScript(preferences, channelId === '164' || channelId === '562')).then((result) => {
+        console.info('[player-audio]', channelId, result);
+      }).catch((error: unknown) => {
+        console.error('[player-audio] injection failed', channelId, error instanceof Error ? error.message : 'unknown error');
+      });
+    }
+    void frame.executeJavaScript(playbackMonitorScript(channelId)).then((metrics) => {
+      const target = playerView?.webContents ?? mainWindow?.webContents;
+      if (target && !target.isDestroyed() && metrics && typeof metrics === 'object') target.send('player:metrics', metrics);
+    }).catch(() => undefined);
+  } catch { /* the player frame may navigate again while it is being inspected */ }
+}
+
 function createWindow(): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -360,6 +862,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: false,
     },
   });
   if (process.platform !== 'darwin') window.setMenu(null);
@@ -368,47 +871,44 @@ function createWindow(): void {
   window.once('ready-to-show', () => {
     if (mainWindow === window && !window.isDestroyed()) window.show();
   });
-
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('did-frame-finish-load', (_event, isMainFrame, frameProcessId, frameRoutingId) => {
-    if (isMainFrame) return;
-    const frame = webFrameMain.fromId(frameProcessId, frameRoutingId);
-    if (!frame || frame.isDestroyed()) return;
-    try {
-      const frameUrl = new URL(frame.url);
-      const match = frameUrl.origin === SERVICE_ORIGIN && frameUrl.pathname.match(/^\/(?:mpd|play|player)\/(\d{1,8})\/?$/);
-      if (!match) return;
-      const channelId = match[1];
-      playerFrames.set(channelId, frame);
-      // Reapply after load so the native player stays hidden even if subframe
-      // preload injection was skipped.
-      void frame.executeJavaScript(`(() => {
-        let style = document.getElementById('go-tv-embedded-style');
-        if (!style) { style = document.createElement('style'); style.id = 'go-tv-embedded-style'; (document.head || document.documentElement).appendChild(style); }
-        style.textContent = ${JSON.stringify(EMBEDDED_PLAYER_CSS)};
-      })()`).catch(() => undefined);
-      const preferences = playerAudioPreferences.get(channelId) ?? [];
-      if (preferences.length) {
-        void frame.executeJavaScript(audioSelectionScript(preferences, channelId === '164' || channelId === '562')).then((result) => {
-          console.info('[player-audio]', channelId, result);
-        }).catch((error: unknown) => {
-          console.error('[player-audio] injection failed', channelId, error instanceof Error ? error.message : 'unknown error');
-        });
-      }
-      void frame.executeJavaScript(playbackMonitorScript(channelId)).then((metrics) => {
-        if (mainWindow && !mainWindow.isDestroyed() && metrics && typeof metrics === 'object') {
-          mainWindow.webContents.send('player:metrics', metrics);
-        }
-      }).catch(() => undefined);
-    } catch { /* the player frame may navigate again while it is being inspected */ }
+  window.on('blur', () => {
+    if (!window.isDestroyed()) window.webContents.send('desktop:window-blur');
+    if (playerView && !playerView.webContents.isDestroyed()) playerView.webContents.send('desktop:window-blur');
+    keepPiPVisibleAcrossSpaces();
   });
+  window.on('focus', scheduleActivatedPlayerReturn);
+  window.on('resize', sizePlayerView);
+  if (process.platform === 'darwin') {
+    window.on('enter-full-screen', () => window.setTitle(''));
+    window.on('leave-full-screen', () => window.setTitle('GO TV'));
+    window.webContents.on('page-title-updated', (event) => event.preventDefault());
+  }
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('did-frame-finish-load', inspectPlayerFrame);
   window.webContents.on('will-navigate', (event, target) => {
     try {
       if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', 'index.html')) event.preventDefault();
     } catch { event.preventDefault(); }
   });
   void window.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'));
-  window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
+  window.on('close', (event) => {
+    if (quitConfirmed || isQuitting) return;
+    event.preventDefault();
+    if (playerView && !pictureInPictureOwner) {
+      closePlayerView();
+      if (window.isFullScreen()) window.setFullScreen(false);
+      window.webContents.focus();
+      return;
+    }
+    void confirmQuit();
+  });
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null;
+    closePlayerView();
+    clearWarmPiPTimer();
+    if (freeMiniWindow && !freeMiniWindow.isDestroyed()) freeMiniWindow.close();
+    if (jioMiniWindow && !jioMiniWindow.isDestroyed()) jioMiniWindow.close();
+  });
 }
 
 function shellQuote(value: string): string {
@@ -471,16 +971,27 @@ function installApplicationMenu(): void {
           { label: 'Uninstall GO TV…', enabled: app.isPackaged, click: () => { void uninstallPackagedApp(); } },
           { type: 'separator' as const },
         ] : []),
-        { role: 'quit' as const },
+        { label: 'Quit', accelerator: 'CommandOrControl+Q', click: () => { void confirmQuit(); } },
       ],
     },
-    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [
-      { role: 'reload' },
-      { type: 'separator' },
-      { label: 'Toggle Full Screen', accelerator: process.platform === 'darwin' ? 'Control+Command+F' : 'F11', role: 'togglefullscreen' },
-    ] },
+    ...(process.platform === 'darwin' ? [] : [
+      { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+      { label: 'View', submenu: [
+        { role: 'reload' },
+        { type: 'separator' },
+        { label: 'Toggle Full Screen', accelerator: 'F11', role: 'togglefullscreen' },
+      ] },
+    ] as MenuItemConstructorOptions[]),
   ]));
+  if (process.platform === 'darwin' && app.dock) {
+    app.dock.setMenu(Menu.buildFromTemplate([
+      { label: 'Return to Player', click: () => {
+        const mini = activePiPWindow();
+        if (mini && !mini.isDestroyed()) void returnFromPiP(mini);
+        else if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); }
+      } },
+    ]));
+  }
 }
 
 function runtimeInfo(): DesktopRuntime {
@@ -542,8 +1053,31 @@ function epochMilliseconds(value: unknown): number {
 
 ipcMain.handle('desktop:runtime', runtimeInfo);
 function trustedMainFrame(event: Electron.IpcMainInvokeEvent): boolean {
-  return !!mainWindow && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+  return !!mainWindow && (
+    (event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame)
+    || (!!playerView && event.sender === playerView.webContents && event.senderFrame === playerView.webContents.mainFrame)
+  );
 }
+ipcMain.handle('player:view-open', async (event, params: unknown) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('Invalid player view request');
+  await openPlayerView(params);
+});
+ipcMain.handle('player:view-close', (event) => {
+  if (!playerView || event.sender !== playerView.webContents || event.senderFrame !== playerView.webContents.mainFrame) throw new Error('Invalid player view request');
+  setImmediate(closePlayerView);
+});
+ipcMain.handle('player:view-navigate', (event, name: unknown, params: unknown) => {
+  if (!playerView || event.sender !== playerView.webContents || event.senderFrame !== playerView.webContents.mainFrame || typeof name !== 'string') throw new Error('Invalid player navigation');
+  if (pictureInPictureOwner) pipBrowsingMain = true;
+  setImmediate(() => {
+    if (!pictureInPictureOwner) closePlayerView();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('player:view-navigate', name, params);
+  });
+});
+ipcMain.on('desktop:main-screen', (event, name: unknown) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame || typeof name !== 'string') return;
+  if (pictureInPictureOwner && name !== 'player') pipBrowsingMain = true;
+});
 ipcMain.handle('country:detect', async (event): Promise<string | null> => {
   if (!trustedMainFrame(event)) throw new Error('Untrusted country request');
   let token = process.env.GO_TV_IPINFO_TOKEN || '';
@@ -593,7 +1127,7 @@ ipcMain.handle('free-guide:programmes', (event, tvgId: unknown, catalogIds: unkn
   return freeEpg.programmes(tvgId, catalogIds, offset === undefined ? 0 : Number(offset));
 });
 ipcMain.on('player:metrics', (event, value: unknown) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  if (!mainWindow || (event.sender !== mainWindow.webContents && event.sender !== playerView?.webContents)) return;
   if (!event.senderFrame) return;
   try {
     if (new URL(event.senderFrame.url).origin !== SERVICE_ORIGIN) return;
@@ -615,7 +1149,7 @@ ipcMain.on('player:metrics', (event, value: unknown) => {
     volume: Number.isFinite(raw.volume) ? Math.max(0, Math.min(1, Number(raw.volume))) : 0,
     mediaError: Number.isInteger(raw.mediaError) && raw.mediaError !== 0 ? Number(raw.mediaError) : null,
   };
-  mainWindow.webContents.send('player:metrics', safe);
+  event.sender.send('player:metrics', safe);
 });
 ipcMain.handle('provider:channels', async (): Promise<DesktopChannel[]> => {
   const response = await fetch(`${SERVICE_ORIGIN}/channels`, { signal: AbortSignal.timeout(12_000) });
@@ -642,7 +1176,7 @@ ipcMain.handle('provider:channels', async (): Promise<DesktopChannel[]> => {
   });
 });
 ipcMain.handle('provider:epg', async (event, channelId: unknown, offset: unknown): Promise<DesktopProgram[]> => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+  if (!trustedMainFrame(event)) {
     throw new Error('Guide requests are only available to the GO TV window.');
   }
   if (typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid channel identifier');
@@ -675,7 +1209,7 @@ ipcMain.handle('provider:premium-entitlement', (event, channelId: unknown) => {
   return checkPremiumEntitlement(channelId, SERVICE_ORIGIN);
 });
 ipcMain.handle('provider:player-url', (event, channelId: unknown, preferredAudioLanguages: unknown) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+  if (!trustedMainFrame(event)) {
     throw new Error('Player URL requests are only available to the GO TV window.');
   }
   if (typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid channel identifier');
@@ -698,6 +1232,142 @@ ipcMain.handle('provider:player-control', async (event, channelId: unknown, acti
   if ((action === 'quality' || action === 'audio') && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < -1 || value > 4320)) throw new Error('Invalid track');
   if (action === 'aspect' && !['contain', 'cover'].includes(String(value))) throw new Error('Invalid aspect');
   return activePlayerFrame(channelId).executeJavaScript(playerControlScript(action as JioPlayerAction, value as number | boolean | string)) as Promise<JioPlayerState>;
+});
+ipcMain.handle('provider:player-media-details', async (event, channelId: unknown, value: unknown): Promise<void> => {
+  if (!trustedMainFrame(event) || typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid player request');
+  if (!value || typeof value !== 'object') throw new Error('Invalid media details');
+  const input = value as Partial<PlayerMediaDetails>;
+  if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 240
+    || typeof input.channel !== 'string' || !input.channel.trim() || input.channel.length > 160
+    || (input.artwork !== undefined && (typeof input.artwork !== 'string' || input.artwork.length > 2048))) throw new Error('Invalid media details');
+  const artwork = input.artwork && /^https?:\/\//i.test(input.artwork) ? input.artwork : undefined;
+  await activePlayerFrame(channelId).executeJavaScript(playerMediaDetailsScript({
+    title: input.title, channel: input.channel, ...(artwork ? { artwork } : {})
+  }));
+});
+ipcMain.handle('player:picture-in-picture', async (event, source: unknown, action: unknown, channelId: unknown, streamUrl: unknown): Promise<PictureInPictureResult> => {
+  if (!trustedMainFrame(event) || !['free', 'jio'].includes(String(source)) || !['enter', 'exit', 'state'].includes(String(action)))
+    throw new Error('Invalid Picture in Picture request');
+  if (source === 'jio' && (typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId))) throw new Error('Invalid Jio channel');
+  if (source === 'free' && channelId !== undefined) throw new Error('Invalid Free TV request');
+  if (source === 'free' && action === 'enter') {
+    if (typeof streamUrl !== 'string' || streamUrl.length > 4096) throw new Error('Invalid Free TV stream');
+    try { if (!['http:', 'https:'].includes(new URL(streamUrl).protocol)) throw new Error(); }
+    catch { throw new Error('Invalid Free TV stream'); }
+  } else if (streamUrl !== undefined) throw new Error('Unexpected stream URL');
+  if (playerView && event.sender === playerView.webContents) {
+    if (action === 'state') return { active: pictureInPictureOwner?.source === source };
+    if (action === 'exit') {
+      const mini = activePiPWindow();
+      if (mini) returnPlayerViewFromPiP(mini);
+      return { active: false };
+    }
+    return movePlayerViewToPiP(source as PictureInPictureSource, channelId as string | undefined);
+  }
+  if (pictureInPictureBusy && action !== 'state') return { active: false, error: 'Picture in Picture is changing.' };
+  if (action === 'enter' && pictureInPictureOwner) return { active: true, error: 'Picture in Picture is already open.' };
+  if (action !== 'state') pictureInPictureBusy = true;
+  try { return await runPictureInPicture(source as PictureInPictureSource, action as PictureInPictureAction, channelId as string | undefined, streamUrl as string | undefined); }
+  finally { if (action !== 'state') pictureInPictureBusy = false; }
+});
+function activePiPWindow(): BrowserWindow | null {
+  const source = pictureInPictureOwner?.source;
+  return source === 'jio' ? jioMiniWindow : source === 'free' ? freeMiniWindow : null;
+}
+
+async function returnFromPiP(mini: BrowserWindow): Promise<void> {
+  if (pipReturning || mini.isDestroyed()) return;
+  if (playerView && pictureInPictureOwner) {
+    returnPlayerViewFromPiP(mini);
+    return;
+  }
+  pipReturning = true;
+  try {
+    const main = mainWindow;
+    if (main && !main.isDestroyed()) {
+      const requestId = ++pipReturnRequestId;
+      await new Promise<void>((resolve) => {
+        const finish = (): void => {
+          clearTimeout(timer);
+          ipcMain.removeListener('player:picture-in-picture-return-ready', onReady);
+          resolve();
+        };
+        const onReady = (reply: Electron.IpcMainEvent, receivedId: unknown): void => {
+          if (reply.sender === main.webContents && reply.senderFrame === main.webContents.mainFrame && receivedId === requestId) finish();
+        };
+        const timer = setTimeout(finish, 2000);
+        ipcMain.on('player:picture-in-picture-return-ready', onReady);
+        main.webContents.send('player:picture-in-picture-return', requestId);
+      });
+    }
+    if (!mini.isDestroyed()) {
+      const owner = pictureInPictureOwner;
+      if (owner) parkPiPWindow(mini, owner.source, owner.channelId);
+      else mini.close();
+    }
+    if (main && !main.isDestroyed()) {
+      if (main.isMinimized()) main.restore();
+      main.show();
+      main.focus();
+      app.focus();
+    }
+  } finally { pipReturning = false; }
+}
+
+ipcMain.on('pip:action', (event, action: unknown) => {
+  const source = pictureInPictureOwner?.source;
+  const mini = activePiPWindow();
+  if (!mini || mini.isDestroyed() || event.sender !== mini.webContents || event.senderFrame !== mini.webContents.mainFrame
+    || !['toggle', 'channel', 'stop'].includes(String(action))) return;
+  if (action === 'stop') {
+    const owner = pictureInPictureOwner;
+    pictureInPictureOwner = null;
+    clearWarmPiPTimer();
+    mini.webContents.setAudioMuted(true);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.setAudioMuted(true);
+      if (owner) mainWindow.webContents.send('player:picture-in-picture-closed', { ...owner, stopped: true });
+    }
+    mini.close();
+    return;
+  }
+  if (action === 'channel') {
+    void returnFromPiP(mini);
+    return;
+  }
+  void (async () => {
+    let paused: boolean;
+    if (source === 'jio') {
+      const frame = jioMiniFrame(mini, jioMiniChannelId!);
+      if (!frame) return;
+      const state = await frame.executeJavaScript(playerControlScript()) as JioPlayerState;
+      const next = await frame.executeJavaScript(playerControlScript(state.paused ? 'play' : 'pause'), true) as JioPlayerState;
+      paused = state.paused ? false : next.paused;
+      if (jioMiniChannelId) await activePlayerFrame(jioMiniChannelId).executeJavaScript(playerControlScript(paused ? 'pause' : 'play'), true).catch(() => {});
+    } else {
+      paused = await mini.webContents.executeJavaScript(`(async () => {
+        const video = document.querySelector('video');
+        if (!video) return true;
+        if (video.paused) { await video.play(); return false; }
+        video.pause(); return true;
+      })()`, true) as boolean;
+      await mainWindow?.webContents.mainFrame.executeJavaScript(`(() => {
+        const video = document.querySelector('video[data-go-tv-player-video]');
+        if (video) { if (${paused}) video.pause(); else void video.play().catch(() => {}); }
+      })()`, true).catch(() => {});
+    }
+    if (!mini.isDestroyed()) mini.webContents.send('pip:playback', paused);
+  })().catch(() => {});
+});
+ipcMain.on('player:picture-in-picture-stopped-ready', (event) => {
+  if (trustedMainFrame(event) && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setAudioMuted(false);
+});
+ipcMain.handle('player:restore-window', (event): void => {
+  if (!trustedMainFrame(event) || !mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.focus();
+  app.focus();
 });
 ipcMain.handle('desktop:jio-send-otp', async (_event, phoneNumber: unknown) => {
   if (typeof phoneNumber !== 'string' || !/^\d{10}$/.test(phoneNumber)) throw new Error('Enter a valid 10-digit Jio mobile number.');
@@ -730,17 +1400,37 @@ ipcMain.handle('desktop:jio-logout', async () => {
   if (!response.ok && (response.status < 300 || response.status >= 400)) throw new Error('Could not disconnect the account. Try again.');
 });
 
+async function setMainFullScreen(enabled: boolean): Promise<boolean> {
+  const window = mainWindow;
+  if (!window || window.isDestroyed()) return false;
+  if (window.isFullScreen() === enabled) return enabled;
+  if (process.platform !== 'darwin') {
+    window.setFullScreen(enabled);
+    return enabled;
+  }
+  await new Promise<void>((resolve) => {
+    const finish = (): void => {
+      clearTimeout(timeout);
+      window.removeListener('enter-full-screen', finish);
+      window.removeListener('leave-full-screen', finish);
+      window.removeListener('closed', finish);
+      resolve();
+    };
+    const timeout = setTimeout(finish, 3000);
+    if (enabled) window.once('enter-full-screen', finish);
+    else window.once('leave-full-screen', finish);
+    window.once('closed', finish);
+    window.setFullScreen(enabled);
+  });
+  return enabled;
+}
 ipcMain.handle('desktop:toggle-fullscreen', () => {
   if (!mainWindow) return false;
-  const next = !mainWindow.isFullScreen();
-  mainWindow.setFullScreen(next);
-  return next;
+  return setMainFullScreen(!mainWindow.isFullScreen());
 });
 ipcMain.handle('desktop:set-fullscreen', (event, enabled: unknown) => {
   if (!trustedMainFrame(event) || typeof enabled !== 'boolean') throw new Error('Invalid full-screen request');
-  if (!mainWindow) return false;
-  mainWindow.setFullScreen(enabled);
-  return enabled;
+  return setMainFullScreen(enabled);
 });
 
 app.whenReady().then(async () => {
@@ -801,6 +1491,7 @@ app.on('second-instance', () => {
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
+  scheduleActivatedPlayerReturn();
 });
 
 app.on('window-all-closed', () => {
@@ -808,6 +1499,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', () => {
+  scheduleActivatedPlayerReturn();
   if (startupComplete && BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 

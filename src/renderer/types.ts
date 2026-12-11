@@ -10,6 +10,8 @@ export interface Channel {
   url: string
   /** Original M3U tvg-id; retained for exact alternate-source matching. */
   tvgId?: string
+  /** Languages supplied by a custom M3U entry, when present. */
+  languages?: string[]
   ua: string
   ref: string
   /** Jio genre id (0 for free channels). */

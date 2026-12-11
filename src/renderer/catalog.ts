@@ -96,6 +96,11 @@ export const Catalog = {
     return favs.has(id)
   },
   clearFavs() { favs.clear(); Store.remove('favs'); Store.remove('favNames'); Store.remove('favOrder') },
+  loadSavedFavourites() {
+    if (favsLoaded) return
+    favsLoaded = true
+    Store.str('favs').split(',').filter(Boolean).forEach((id) => favs.add(id))
+  },
 
   recentIds(): string[] { return Store.str('recent').split(',').filter(Boolean) },
   pushRecent(id: string) { Store.put('recent', [id].concat(this.recentIds().filter((x) => x !== id)).slice(0, 12).join(',')) },
@@ -126,8 +131,12 @@ export const Catalog = {
 
   /** Loads the lists and resolves channel routes (8 at a time). This does not establish premium entitlement. */
   start(force: boolean) {
-    if (!favsLoaded) { favsLoaded = true; Store.str('favs').split(',').filter(Boolean).forEach((x) => favs.add(x)) }
-    void Free.load(force, changed).then(() => FreeFallback.load(Free.channels, Free.catalogSource)); Free.loadLangs(changed)
+    this.loadSavedFavourites()
+    void Free.load(force, changed).then(() => {
+      void FreeFallback.load(Free.channels, Free.catalogSource)
+      if (!Store.jioAvailable) void Free.loadCountryLanguages(changed)
+    })
+    if (Store.jioAvailable) void Free.loadLangs(changed)
     if (!Store.loggedIn || !Store.jioAvailable) {
       if (!Store.jioAvailable && (this.scanning || this.all.length || this.playable.size)) {
         gen++; this.scanning = false; this.scanned = 0; this.all = []; this.playable.clear()

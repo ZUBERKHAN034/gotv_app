@@ -21,7 +21,7 @@ export interface Parsed { channels: Channel[]; cats: string[] }
 
 /** Returns null when the text has no playable channels. YouTube and non-http entries are skipped (the player can't play them). */
 export function parseM3u(text: string): Parsed | null {
-  interface Raw { id: string; tvgId: string; name: string; cat: string; hd: boolean; logo: string; url: string; ua: string; ref: string }
+  interface Raw { id: string; tvgId: string; name: string; cat: string; hd: boolean; logo: string; url: string; ua: string; ref: string; languages: string[] }
   const raw: Raw[] = []
   const seen = new Set<string>()
   let info: string | null = null, ua = '', ref = ''
@@ -49,13 +49,13 @@ export function parseM3u(text: string): Parsed | null {
     if (seen.has(id)) continue
     seen.add(id)
     const cat = attr(i, 'group-title').split(';')[0].trim() || 'General'
-    raw.push({ id, tvgId: attr(i, 'tvg-id').trim(), name, cat, hd: q >= 720, logo: attr(i, 'tvg-logo'), url: line, ua, ref })
+    raw.push({ id, tvgId: attr(i, 'tvg-id').trim(), name, cat, hd: q >= 720, logo: attr(i, 'tvg-logo'), url: line, ua, ref, languages: attr(i, 'tvg-language').split(';').map((x) => x.trim()).filter(Boolean) })
   }
   if (!raw.length) return null
   const counts = new Map<string, number>()
   raw.forEach((r) => counts.set(r.cat, (counts.get(r.cat) || 0) + 1))
   const cats = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).map((e) => e[0])
-  const channels = raw.map((r, n): Channel => ({ id: r.id, tvgId: r.tvgId || undefined, name: r.name, order: n, lang: -(cats.indexOf(r.cat) + 1), hd: r.hd, logo: r.logo, url: r.url, ua: r.ua, ref: r.ref, cat: 0, premium: false }))
+  const channels = raw.map((r, n): Channel => ({ id: r.id, tvgId: r.tvgId || undefined, languages: r.languages, name: r.name, order: n, lang: -(cats.indexOf(r.cat) + 1), hd: r.hd, logo: r.logo, url: r.url, ua: r.ua, ref: r.ref, cat: 0, premium: false }))
   return { channels, cats }
 }
 
@@ -71,6 +71,31 @@ import { presetOf, presetUrl } from './playlist-sources'
 
 const SIX_H = 6 * 3600_000
 function hash(s: string): string { let x = 0; for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) | 0; return (x >>> 0).toString(16) }
+
+/** The country M3Us omit language tags. IPTV-org publishes the same streams grouped by language. */
+function parseLanguageIndex(text: string): Map<string, Set<string>> {
+  const index = new Map<string, Set<string>>()
+  let id = '', language = ''
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith('#EXTINF')) {
+      id = attr(line, 'tvg-id')
+      language = attr(line, 'group-title')
+    } else if (/^https?:/i.test(line) && language) {
+      const key = id + '|' + line.trim()
+      const names = index.get(key) || new Set<string>()
+      names.add(language)
+      index.set(key, names)
+      id = ''; language = ''
+    }
+  }
+  return index
+}
+let languageIndexPromise: Promise<Map<string, Set<string>>> | null = null
+function languageIndex(): Promise<Map<string, Set<string>>> {
+  if (!languageIndexPromise) languageIndexPromise = fetchText('https://iptv-org.github.io/iptv/index.language.m3u')
+    .then(parseLanguageIndex).catch((error) => { languageIndexPromise = null; throw error })
+  return languageIndexPromise
+}
 
 async function cachedText(url: string, force: boolean, ttl = SIX_H): Promise<{ text: string; checkedAt: number; stale: boolean }> {
   const k = 'fm:' + hash(url)
@@ -95,14 +120,61 @@ export const Free = {
   loadedUrl: '' as string,
   langIds: null as Set<string> | null,
   langKey: '',
+  channelLanguages: new Map<string, string[]>(),
+  availableLanguages: [] as Array<[string, number]>,
+  languageLoading: false,
+  languageError: '',
+  languageForUrl: '',
+  languageTask: null as Promise<void> | null,
 
   catName(lang: number): string { return this.cats[-lang - 1] || 'Free' },
 
   /** Free channels limited to the chosen languages; falls back to all if the language lists are missing or match nothing (custom playlists). */
   get shown(): Channel[] {
+    if (!Store.jioAvailable) {
+      const selected = Store.freeLangs
+      if (!selected.length || !this.availableLanguages.length) return this.channels
+      const picked = new Set(selected)
+      const matching = this.channels.filter((c) => this.channelLanguages.get(c.id)?.some((name) => picked.has(name)))
+      return matching.length ? matching : this.channels
+    }
     const ids = this.langIds
     if (!ids || !this.channels.some((c) => ids.has(c.id))) return this.channels
     return this.channels.filter((c) => ids.has(c.id))
+  },
+
+  /** Read the languages for the current playlist's channels, then expose only choices that actually occur. */
+  async loadCountryLanguages(done: () => void): Promise<void> {
+    if (Store.jioAvailable || !this.channels.length) return
+    if (this.languageForUrl === this.loadedUrl && !this.languageLoading) { done(); return }
+    if (this.languageTask) {
+      await this.languageTask
+      if (this.languageForUrl !== this.loadedUrl) return this.loadCountryLanguages(done)
+      done(); return
+    }
+    const url = this.loadedUrl
+    this.languageLoading = true; this.languageError = ''; done()
+    this.languageTask = (async () => {
+      let index = new Map<string, Set<string>>()
+      try { index = await languageIndex() }
+      catch { this.languageError = 'Could not load language information. All channels remain visible.' }
+      if (url !== this.loadedUrl) return
+      const matches = new Map<string, string[]>()
+      const counts = new Map<string, number>()
+      for (const channel of this.channels) {
+        const indexed = index.get((channel.tvgId || '') + '|' + channel.url)
+        const names = Array.from(new Set([...(channel.languages || []), ...(indexed || [])]))
+        if (!names.length) continue
+        matches.set(channel.id, names)
+        for (const name of names) counts.set(name, (counts.get(name) || 0) + 1)
+      }
+      this.channelLanguages = matches
+      this.availableLanguages = Array.from(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      this.languageForUrl = url
+    })()
+    await this.languageTask
+    this.languageTask = null; this.languageLoading = false; done()
+    if (url !== this.loadedUrl) void this.loadCountryLanguages(done)
   },
 
   async load(force: boolean, done: () => void): Promise<void> {
@@ -127,6 +199,7 @@ export const Free = {
       }
       if (p) {
         this.channels = p.channels; this.cats = p.cats
+        this.channelLanguages.clear(); this.availableLanguages = []; this.languageForUrl = ''
         this.catalogSource = presetOf(url)?.source || 'custom'
         this.loadedUrl = url
         if (result.checkedAt) try { Store.put('freeCheckedAt', String(result.checkedAt)) } catch { /* storage full: channels still loaded */ }
@@ -144,7 +217,7 @@ export const Free = {
       const p = parseM3u(t)
       if (!p) return 'The playlist had no playable channels'
       try { Store.put('fm:' + hash(url), t); Store.put('fm:' + hash(url) + ':t', String(Date.now())) } catch { /* ignore */ }
-      Store.playlistUrl = url; this.channels = p.channels; this.cats = p.cats; this.catalogSource = presetOf(url)?.source || 'custom'; this.loadedUrl = url; this.error = ''
+      Store.playlistUrl = url; this.channels = p.channels; this.cats = p.cats; this.channelLanguages.clear(); this.availableLanguages = []; this.languageForUrl = ''; this.catalogSource = presetOf(url)?.source || 'custom'; this.loadedUrl = url; this.error = ''
       try { Store.put('freeCheckedAt', String(Date.now())) } catch { /* storage full: playlist still switched */ }
       return null
     } catch (e) { return (e as Error).message || 'Could not load that playlist' }

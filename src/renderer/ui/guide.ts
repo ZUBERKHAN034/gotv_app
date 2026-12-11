@@ -71,8 +71,25 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
     drawRows()
     if (selectedIndex !== undefined) focusRow(selectedIndex, selectedTime)
   })
-  let wheelPixels = 0
-  grid.addEventListener('wheel', (e) => {
+  let wheelPixels = 0, wheelHorizontal = 0, wheelFrame = 0
+  const empty = h('div', { class: 'empty hide' }, 'Loading channels…')
+  const el = h('div', { class: 'screen' }, panel, bar, grid, empty, header.el)
+  el.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || (e.target instanceof Node && header.el.contains(e.target))) return
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) * .75) {
+      e.preventDefault()
+      wheelHorizontal += e.deltaX
+      if (!wheelFrame) wheelFrame = window.requestAnimationFrame(() => {
+        wheelFrame = 0
+        const pixels = wheelHorizontal; wheelHorizontal = 0
+        const selected = focused()
+        const entry = selected ? info.get(selected) : undefined
+        const keep = entry ? { id: entry.row.ch.id, t: centerTime(entry.row.blocks[entry.i]) } : null
+        shift(Math.round(pixels / TL.PPM * 60_000), keep)
+      })
+      return
+    }
+    if (!grid.contains(e.target as Node)) return
     e.preventDefault()
     wheelPixels += e.deltaY
     const rowsToMove = Math.trunc(wheelPixels / ROW_STEP)
@@ -81,8 +98,6 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
     top = Math.max(0, Math.min(Math.max(0, channels.length - visibleRows()), top + rowsToMove))
     drawRows()
   }, { passive: false })
-  const empty = h('div', { class: 'empty hide' }, 'Loading channels…')
-  const el = h('div', { class: 'screen' }, panel, bar, grid, empty, header.el)
 
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -94,7 +109,12 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
     dayLabel.textContent = day === 0 ? 'Today · ' + dayText(0) : day === 1 ? 'Tomorrow · ' + dayText(1) : dayText(day) + ' ' + months[t.getMonth()]
     prev.style.opacity = day === 0 ? '.3' : ''; next.style.opacity = day === maxDay ? '.3' : ''
     clear(ticksEl)
-    TL.ticks(winStart).forEach((k) => ticksEl.appendChild(h('span', { class: 'gtick mono', style: { left: k.x + 'px' } }, fmtTime(k.t).replace(/ (AM|PM)$/, ''))))
+    const firstTick = TL.floorStep(winStart)
+    for (let i = 0; i <= TL.SPAN_MIN / TL.STEP_MIN; i++) {
+      const time = firstTick + i * STEP_MS
+      const x = Math.round((time - winStart) / 60_000 * TL.PPM) + 4
+      if (x >= 0 && x < TL.GRID_W) ticksEl.appendChild(h('span', { class: 'gtick mono', style: { left: x + 'px' } }, fmtTime(time).replace(/ (AM|PM)$/, '')))
+    }
     const nx = day === 0 ? TL.nowX(winStart, now) : null
     if (nx === null) nowPill.style.display = 'none'
     else { const d = new Date(now); nowPill.style.display = ''; nowPill.style.left = Math.max(0, nx - 34) + 'px'; nowPill.textContent = (d.getHours() % 12 || 12) + ':' + ('0' + d.getMinutes()).slice(-2) }
@@ -241,7 +261,7 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
   return {
     el,
     mount() { resizeObserver.observe(grid); paintBar(); showSel(null, null); Catalog.onChange = refresh; Catalog.start(false); refresh(); void updateHorizon() },
-    unmount() { resizeObserver.disconnect(); clearTimeout(selTimer); stopPreview(); if (engine) engine = null; Catalog.onChange = null },
+    unmount() { resizeObserver.disconnect(); if (wheelFrame) cancelAnimationFrame(wheelFrame); clearTimeout(selTimer); stopPreview(); if (engine) engine = null; Catalog.onChange = null },
     onBack() { if (p && p.from && p.from.name === 'player') { App.go('player', p.from.params); return true } return false },
     onKey(a) {
       const f = focused()

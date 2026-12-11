@@ -1,51 +1,37 @@
 import { Catalog } from '../catalog'
 import { Free } from '../free'
-import { clear, h, icon } from '../dom'
+import { brandMark, clear, h, icon } from '../dom'
 import { focusFirst } from '../nav/focus'
 import { Store } from '../store'
 import { playlistCountryCode, presetOf, presetUrl, type PlaylistSource } from '../playlist-sources'
-import { countryFlag, countryName, FALLBACK_COUNTRIES, loadCountries, type CountryOption } from '../countries'
-import { App, type Screen } from './app'
+import { countryFlag, FALLBACK_COUNTRIES, loadCountries, type CountryOption } from '../countries'
+import { App, type Name, type Screen } from './app'
+import { artBg } from './widgets'
 
 /** Choose a source and country, or enter an M3U link. A failed switch keeps the old list. */
-export function playlistScreen(params?: { backCat?: number }): Screen {
+export function playlistScreen(params?: { backCat?: number; returnTo?: Name }): Screen {
+  const goBack = () => App.go(params?.returnTo || 'settings', params?.returnTo ? undefined : { cat: params?.backCat ?? 1 })
   let presets: CountryOption[] = FALLBACK_COUNTRIES
   let url = Store.playlistUrl
   let country = presetOf(url)?.code || Store.countryCode
+  let source: PlaylistSource = presetOf(url)?.source || 'validated'
   let busy = false
   const urlInput = h('input', { class: 'playlist-url-input', type: 'url', inputmode: 'url', autocomplete: 'url', spellcheck: 'false', f: true, 'aria-label': 'Custom M3U playlist URL', placeholder: 'https://example.com/playlist.m3u' }) as HTMLInputElement
   const status = h('div', { class: 'playlist-status' })
   const say = (m: string, bad: boolean) => { status.textContent = m; status.style.color = bad ? 'var(--amber)' : 'var(--muted)' }
-  const currentCard = h('div', { class: 'playlist-current' })
-  const selectedCountry = h('div', { class: 'playlist-selected-country' })
   const sourceBox = h('div', { class: 'playlist-source-choices' })
   const countrySearch = document.createElement('input')
-  countrySearch.type = 'search'; countrySearch.placeholder = 'Search countries'; countrySearch.setAttribute('aria-label', 'Search countries'); countrySearch.className = 'playlist-country-search'
-  const presetList = h('div', { class: 'playlist-country-list' })
+  countrySearch.type = 'search'; countrySearch.placeholder = 'Search countries'; countrySearch.setAttribute('aria-label', 'Search countries'); countrySearch.setAttribute('data-f', ''); countrySearch.className = 'country-setup-search playlist-country-search'
+  const presetList = h('div', { class: 'country-setup-list playlist-country-list' })
   const detect = h('button', { class: 'btn small playlist-detect-country', type: 'button', f: true }, 'Use my location')
   const paint = () => {
     if (urlInput.value !== url) urlInput.value = url
-    const active = presetOf(Free.loadedUrl || Store.playlistUrl)
-    clear(currentCard)
-    currentCard.append(
-      h('span', { class: 'playlist-current-label' }, 'CURRENT PLAYLIST'),
-      h('strong', { class: 'playlist-current-country' }, active ? countryFlag(active.code) : null, active ? countryName(active.code) : 'Custom playlist'),
-      h('span', { class: 'playlist-current-source' }, active ? (active.source === 'validated' ? 'Validated list' : 'IPTV-org') : 'Custom M3U link'))
-    selectedCountry.textContent = active ? 'Selected: ' + countryName(active.code) : 'Custom link selected'
     renderSources()
     renderPresets()
   }
-  const showSelectedCountry = () => {
-    const selected = presetList.querySelector<HTMLElement>('.selected')
-    if (selected && !countrySearch.value) {
-      const top = selected.getBoundingClientRect().top - presetList.getBoundingClientRect().top + presetList.scrollTop
-      presetList.scrollTop = Math.max(0, top - 8)
-    }
-  }
-
-  async function apply(link: string, fallback?: string) {
-    if (busy) return
-    if (!/^https?:\/\//.test(link)) { say('The link must start with http:// or https://', true); return }
+  async function apply(link: string, fallback?: string): Promise<boolean> {
+    if (busy) return false
+    if (!/^https?:\/\//.test(link)) { say('The link must start with http:// or https://', true); return false }
     busy = true; say('Loading playlist…', false)
     let err = await Free.switchTo(link)
     let usedFallback = false
@@ -57,41 +43,45 @@ export function playlistScreen(params?: { backCat?: number }): Screen {
     busy = false
     if (err) {
       url = Store.playlistUrl
-      const active = presetOf(url); if (active) country = active.code
       say(err + '. The previous playlist is still in use.', true)
     } else {
       url = Store.playlistUrl
       const active = presetOf(url)
-      if (active && active.code !== 'all') Store.setCountry(active.code)
+      if (active) { country = active.code; source = active.source; Store.setCountry(active.code) }
       say((usedFallback ? 'Validated list unavailable. Using IPTV-org. ' : '') + 'Loaded ' + Free.channels.length + ' channels.', false)
       Free.langKey = ''; Catalog.start(false)
     }
+    const listScroll = presetList.scrollTop
     paint()
-    showSelectedCountry()
+    presetList.scrollTop = listScroll
+    return !err
   }
 
   function renderSources() {
     clear(sourceBox)
     const choices: Array<[PlaylistSource, string]> = [['validated', 'Validated list'], ['iptv-org', 'IPTV-org']]
     choices.forEach(([key, label]) => {
-      const selected = presetOf(Free.loadedUrl || Store.playlistUrl)?.source === key
+      const selected = source === key
       sourceBox.appendChild(h('div', { class: 'btn small playlist-source-option' + (selected ? ' selected' : ''), f: true,
         'aria-pressed': selected, onclick: () => {
           if (busy) return
-          void apply(presetUrl(key, country), key === 'validated' ? presetUrl('iptv-org', country) : undefined)
+          source = key; renderSources()
         } }, h('span', null, label), selected ? icon('check', 18) : null))
     })
   }
 
   function renderPresets() {
     const query = countrySearch.value.trim().toLowerCase()
+    const activeCode = country
+    const options = ([['All countries', 'all'], ...presets] as CountryOption[]).filter(([name, code]) => !query || name.toLowerCase().includes(query) || code.includes(query))
+    if (!query && activeCode) options.sort((a, b) => Number(b[1] === activeCode) - Number(a[1] === activeCode))
     clear(presetList)
-    ;([['All countries', 'all'], ...presets] as CountryOption[]).filter(([name, code]) => !query || name.toLowerCase().includes(query) || code.includes(query)).forEach(([name, code]) => {
-      const selected = presetOf(Store.playlistUrl)?.code === code
-      const row = h('div', { class: 'srow' + (selected ? ' selected' : ''), f: true, 'aria-current': selected ? 'true' : undefined, onclick: () => {
+    options.forEach(([name, code]) => {
+      const selected = activeCode === code
+      const row = h('button', { class: 'country-setup-option' + (selected ? ' selected' : ''), type: 'button', f: true, 'aria-current': selected ? 'true' : undefined, onclick: () => {
         if (busy) return
-        country = code; void apply(presetUrl('validated', code), presetUrl('iptv-org', code))
-      } }, h('div', { class: 'l' }, h('div', { class: 'playlist-country-name' }, countryFlag(code), h('span', { class: 'lb p' }, name))), h('div', { class: 'v s mono' }, code === 'all' ? 'World' : code.toUpperCase()), selected ? icon('check', 18) : null)
+        country = code; renderPresets(); presetList.scrollTop = 0
+      } }, countryFlag(code), h('span', null, name), selected ? icon('check', 20) : null)
       row.addEventListener('vfocus', () => {
         const top = row.getBoundingClientRect().top - presetList.getBoundingClientRect().top + presetList.scrollTop
         const bottom = top + row.offsetHeight
@@ -110,30 +100,36 @@ export function playlistScreen(params?: { backCat?: number }): Screen {
     busy = false; detect.textContent = 'Use my location'
     if (!code) { say('Could not detect your country. Choose one from the list.', true); return }
     country = playlistCountryCode(code)
-    countrySearch.value = ''; renderPresets()
-    await apply(presetUrl('validated', country), presetUrl('iptv-org', country))
+    countrySearch.value = ''; renderPresets(); presetList.scrollTop = 0
+    say('Selected ' + (presets.find(([, value]) => value === country)?.[0] || country) + '. Continue to load its channels.', false)
   })
 
   urlInput.addEventListener('input', () => { url = urlInput.value })
   urlInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void apply(urlInput.value.trim()) } })
-  const use = h('button', { class: 'bigbtn go playlist-use', type: 'button', f: true, onclick: () => apply(url.trim()) }, 'Use custom link')
+  const use = h('button', { class: 'bigbtn go playlist-use', type: 'button', f: true, onclick: () => apply(url.trim()) }, 'APPLY')
+  const continueButton = h('button', { class: 'bigbtn go playlist-continue', type: 'button', f: true, onclick: async () => {
+    const loaded = await apply(presetUrl(source, country), source === 'validated' ? presetUrl('iptv-org', country) : undefined)
+    if (loaded) goBack()
+  } }, 'Continue')
+  const customBody = h('div', { class: 'playlist-custom-body' },
+    h('label', { class: 'playlist-url-label' }, 'M3U playlist URL'), urlInput, use)
   const el = h('div', { class: 'screen playlist-screen' },
-    h('div', { class: 'playlist-background', style: { position: 'absolute', right: '0', top: '0', width: '640px', height: '1080px', background: 'var(--surface2)' } }),
-    h('div', { class: 'backp', f: true, onclick: () => App.go('settings', { cat: params?.backCat ?? 1 }) }, icon('left', 20), 'Settings'),
-    h('div', { class: 'playlist-editor', style: { position: 'absolute', left: '96px', top: '150px', width: '1000px' } },
-      h('h1', { class: 'playlist-heading' }, 'Free TV playlist'),
-      h('p', { class: 'playlist-intro' }, 'Choose a country to load its validated playlist first. If unavailable, GO TV uses IPTV-org. Jio TV appears for India.'),
-      currentCard,
+    h('div', { class: 'bg-art', style: { background: artBg('language') } }), h('div', { class: 'bg-shade' }),
+    h('div', { class: 'lbrand' }, brandMark(40), 'GO TV', h('span', { class: 'brand-divider', 'aria-hidden': 'true' }, '|'), h('span', { class: 'brand-section' }, 'COUNTRY')),
+    h('div', { class: 'lleft playlist-editor' },
+      h('h1', { class: 'playlist-heading' }, 'Where do you watch TV?'),
+      h('p', { class: 'playlist-intro' }, 'Choose where you watch Free TV. GO TV tries a validated list, then IPTV-org. Jio TV is available in India.'),
       h('h2', { class: 'playlist-section-heading' }, 'Playlist source'),
       sourceBox,
-      h('div', { class: 'playlist-custom' }, h('h2', { class: 'playlist-section-heading' }, 'Use a custom link'),
-        h('label', { class: 'playlist-url-label' }, 'M3U playlist URL'), urlInput, use, status)),
-    h('div', { class: 'playlist-countries', style: { position: 'absolute', right: '70px', top: '150px', width: '500px', bottom: '54px', overflowY: 'auto' } },
-      h('div', { class: 'playlist-country-header' }, h('h2', { class: 'playlist-country-heading' }, 'Countries'), detect), selectedCountry, countrySearch, presetList))
+      h('div', { class: 'playlist-custom' }, h('h2', { class: 'playlist-section-heading' }, 'Use a custom link'), customBody), status),
+    h('main', { class: 'card2 playlist-countries' },
+      h('div', { class: 'playlist-country-header' }, h('h2', { class: 'playlist-country-heading' }, 'Choose a country'), detect), countrySearch, presetList,
+      h('div', { class: 'playlist-actions' },
+        h('button', { class: 'btn playlist-back', type: 'button', f: true, onclick: goBack }, icon('left', 20), params?.returnTo === 'home' ? 'Home' : 'Settings'),
+        continueButton)))
   paint()
   return { el, mount() {
-    focusFirst('.playlist-url-input'); urlInput.focus(); urlInput.setSelectionRange(0, 0); urlInput.scrollLeft = 0
-    requestAnimationFrame(showSelectedCountry)
-    void loadCountries().then((list) => { presets = list; paint(); showSelectedCountry() })
-  }, onBack() { App.go('settings', { cat: params?.backCat ?? 1 }); return true } }
+    focusFirst('.playlist-country-search'); countrySearch.focus({ preventScroll: true })
+    void loadCountries().then((list) => { presets = list; paint() })
+  }, onBack() { goBack(); return true } }
 }

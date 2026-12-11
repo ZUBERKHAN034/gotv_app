@@ -24,10 +24,10 @@ function freeWithResponses(responses, selected) {
       return { ok: !!text, status: text ? 200 : 404, text: async () => text || '' }
     },
   })
-  return { Free: module.exports.Free, requests }
+  return { Free: module.exports.Free, requests, values }
 }
 
-const validated = (code) => `https://raw.githubusercontent.com/AdeelWajid/iptv_validated_list/main/playlists/countries/${code}.m3u`
+const validated = (code) => `https://raw.githubusercontent.com/ZUBERKHAN034/iptv_validated_list/main/playlists/countries/${code}.m3u`
 const iptvOrg = (code) => `https://iptv-org.github.io/iptv/countries/${code}.m3u`
 const playlist = (code) => `#EXTM3U\n#EXTINF:-1 tvg-id="Example.${code}@SD" group-title="General",Example TV\nhttps://example.org/live.m3u8`
 
@@ -57,4 +57,21 @@ test('an empty validated country list also falls back to IPTV-org', async () => 
   assert.deepEqual(requests, [validated('ca'), iptvOrg('ca')])
   assert.equal(Free.catalogSource, 'iptv-org')
   assert.equal(Free.channels.length, 1)
+})
+
+test('Free TV language choices follow the selected country playlist', async () => {
+  const fr = `#EXTM3U\n#EXTINF:-1 tvg-id="French.fr@SD" group-title="News",French TV\nhttps://example.org/fr.m3u8\n#EXTINF:-1 tvg-id="English.fr@SD" group-title="News",English TV\nhttps://example.org/en.m3u8`
+  const byLanguage = `#EXTM3U\n#EXTINF:-1 tvg-id="French.fr@SD" group-title="French",French TV\nhttps://example.org/fr.m3u8\n#EXTINF:-1 tvg-id="English.fr@SD" group-title="English",English TV\nhttps://example.org/en.m3u8`
+  const { Free, values } = freeWithResponses({
+    [validated('fr')]: fr,
+    'https://iptv-org.github.io/iptv/index.language.m3u': byLanguage,
+  }, validated('fr'))
+  values.set('countryCode', 'fr')
+  await Free.load(false, () => {})
+  await Free.loadCountryLanguages(() => {})
+  assert.deepEqual(Array.from(Free.availableLanguages, ([name]) => name).sort(), ['English', 'French'])
+  values.set('freeLangs.fr', '["French"]')
+  assert.deepEqual(Array.from(Free.shown, (channel) => channel.name), ['French TV'])
+  values.set('countryCode', 'de')
+  assert.equal(Free.shown.length, 2)
 })

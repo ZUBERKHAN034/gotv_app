@@ -17,6 +17,23 @@ const api: GoTvDesktopAPI = {
   getPlayerUrl: (channelId, preferredAudioLanguages = []) => ipcRenderer.invoke('provider:player-url', channelId, preferredAudioLanguages),
   getJioPlayerState: (channelId) => ipcRenderer.invoke('provider:player-state', channelId),
   controlJioPlayer: (channelId, action, value) => ipcRenderer.invoke('provider:player-control', channelId, action, value),
+  setJioMediaDetails: (channelId, details) => ipcRenderer.invoke('provider:player-media-details', channelId, details),
+  pictureInPicture: (source, action, channelId, streamUrl) => ipcRenderer.invoke('player:picture-in-picture', source, action, channelId, streamUrl),
+  openPlayerView: (params) => ipcRenderer.invoke('player:view-open', params),
+  closePlayerView: () => ipcRenderer.invoke('player:view-close'),
+  navigateFromPlayerView: (name, params) => ipcRenderer.invoke('player:view-navigate', name, params),
+  setMainScreen: (name) => ipcRenderer.send('desktop:main-screen', name),
+  onPlayerViewNavigate(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, name: string, params?: unknown) => callback(name, params);
+    ipcRenderer.on('player:view-navigate', listener);
+    return () => ipcRenderer.removeListener('player:view-navigate', listener);
+  },
+  onPlayerViewInit(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, params: unknown) => callback(params);
+    ipcRenderer.on('player:view-init', listener);
+    return () => ipcRenderer.removeListener('player:view-init', listener);
+  },
+  restorePlayerWindow: () => ipcRenderer.invoke('player:restore-window'),
   checkPremiumEntitlement: (channelId) => ipcRenderer.invoke('provider:premium-entitlement', channelId),
   sendLoginOtp: (phoneNumber) => ipcRenderer.invoke('desktop:jio-send-otp', phoneNumber),
   verifyLoginOtp: (phoneNumber, otp) => ipcRenderer.invoke('desktop:jio-verify-otp', phoneNumber, otp),
@@ -37,6 +54,33 @@ const api: GoTvDesktopAPI = {
     const listener = (_event: Electron.IpcRendererEvent, metrics: PlayerMetrics) => callback(metrics);
     ipcRenderer.on('player:metrics', listener);
     return () => ipcRenderer.removeListener('player:metrics', listener);
+  },
+  onWindowBlur(callback) {
+    const listener = () => callback();
+    ipcRenderer.on('desktop:window-blur', listener);
+    return () => ipcRenderer.removeListener('desktop:window-blur', listener);
+  },
+  onPiPHover(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, inside: boolean) => callback(inside);
+    ipcRenderer.on('player:pip-hover', listener);
+    return () => ipcRenderer.removeListener('player:pip-hover', listener);
+  },
+  onPictureInPictureClosed(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, details: { source: 'jio' | 'free'; channelId?: string; stopped?: boolean }) => {
+      try { callback(details); }
+      finally { if (details.stopped) ipcRenderer.send('player:picture-in-picture-stopped-ready'); }
+    };
+    ipcRenderer.on('player:picture-in-picture-closed', listener);
+    return () => ipcRenderer.removeListener('player:picture-in-picture-closed', listener);
+  },
+  onPictureInPictureReturn(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, requestId: number) => {
+      void Promise.resolve().then(callback).catch(() => {}).finally(() => {
+        ipcRenderer.send('player:picture-in-picture-return-ready', requestId);
+      });
+    };
+    ipcRenderer.on('player:picture-in-picture-return', listener);
+    return () => ipcRenderer.removeListener('player:picture-in-picture-return', listener);
   },
 };
 

@@ -5,6 +5,7 @@ import { Platform } from '../platform'
 import { playlistCountryCode, presetOf, presetUrl } from '../playlist-sources'
 import { Store } from '../store'
 import { App, type Screen } from './app'
+import { artBg } from './widgets'
 
 /** First launch country choice. The playlist loads after setup, so the choice also works offline. */
 export function countryScreen(): Screen {
@@ -63,15 +64,14 @@ export function countryScreen(): Screen {
   search.addEventListener('input', paint)
 
   const el = h('div', { class: 'screen country-setup-screen' },
-    h('div', { class: 'country-setup-side' },
-      h('div', { class: 'country-setup-brand' }, brandMark(38), 'GO TV'),
-      h('div', { class: 'country-setup-intro' },
-        h('span', { class: 'country-setup-eyebrow' }, 'WELCOME TO GO TV'),
-        h('h1', null, 'Where do you watch TV?'),
-        h('p', null, 'Choose your country for Free TV. You can change it later in Preferences.'),
-        selectedCard, locationStatus,
-        h('small', null, 'Jio TV is available when India is selected.'))),
-    h('main', { class: 'country-setup-main' },
+    h('div', { class: 'bg-art', style: { background: artBg('language') } }), h('div', { class: 'bg-shade' }),
+    h('div', { class: 'lbrand' }, brandMark(40), 'GO TV', h('span', { class: 'brand-divider', 'aria-hidden': 'true' }, '|'), h('span', { class: 'brand-section' }, 'COUNTRY')),
+    h('div', { class: 'lleft' },
+      h('h1', null, 'Where do you watch TV?'),
+      h('div', { class: 'lead' }, 'Choose your country for Free TV. You can change it later in Preferences.'),
+      selectedCard, locationStatus,
+      h('small', { class: 'country-setup-note' }, 'Jio TV is available when India is selected.')),
+    h('main', { class: 'card2 country-setup-main' },
       h('h2', null, 'Choose a country'),
       search, list, continueButton))
   paint()

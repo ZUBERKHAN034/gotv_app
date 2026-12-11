@@ -17,6 +17,8 @@ export function countryName(code: string): string {
 }
 
 export function countryFlag(code: string): HTMLElement {
+  if (code === 'all') return h('span', { class: 'country-flag country-flag-globe', 'aria-hidden': 'true' },
+    h('img', { src: 'earth.png', alt: '', loading: 'lazy' }))
   const flagCode = code === 'uk' ? 'gb' : code
   if (!/^[a-z]{2}$/.test(flagCode)) return h('span', { class: 'country-flag country-flag-empty', 'aria-hidden': 'true' })
   return h('span', { class: 'country-flag', 'aria-hidden': 'true' },

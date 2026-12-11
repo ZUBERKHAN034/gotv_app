@@ -1,4 +1,6 @@
 /** Everything persisted on the TV: session, favourites, choices. localStorage, with an in-memory fallback if it is unavailable. */
+import { migrateValidatedUrl, presetUrl } from './playlist-sources'
+
 const mem: Record<string, string> = {}
 let ls: Storage | null = null
 try { ls = window.localStorage; ls.setItem('__t', '1'); ls.removeItem('__t') } catch { ls = null }
@@ -7,7 +9,7 @@ const get = (k: string): string => (ls ? ls.getItem(k) : mem[k]) || ''
 const set = (k: string, v: string) => { if (ls) ls.setItem(k, v); else mem[k] = v }
 const del = (k: string) => { if (ls) ls.removeItem(k); else delete mem[k] }
 
-export const DEFAULT_PLAYLIST = 'https://raw.githubusercontent.com/AdeelWajid/iptv_validated_list/main/playlists/countries/in.m3u'
+export const DEFAULT_PLAYLIST = presetUrl('validated', 'in')
 
 function randomId(): string {
   const a = new Uint8Array(8)
@@ -40,6 +42,9 @@ export const Store = {
   get langs(): number[] { return get('langs').split(',').map(Number).filter((n) => n > 0) },
   get langsDone() { return get('langsDone') === '1' },
   setLangs(l: number[]) { set('langs', l.join(',')); set('langsDone', '1') },
+  /** Free TV language choices belong to the selected country, independent of Jio preferences. */
+  get freeLangs(): string[] { return this.json<string[]>('freeLangs.' + this.countryCode, []) },
+  setFreeLangs(l: string[]) { this.putJson('freeLangs.' + this.countryCode, l) },
 
   /** Header tab the app opens on (Settings, Startup). */
   get startTab(): string { return get('startTab') || 'home' },
@@ -49,7 +54,13 @@ export const Store = {
   get genres(): number[] { return get('genres').split(',').map(Number).filter((n) => n > 0) },
   setGenres(g: number[]) { set('genres', g.join(',')) },
 
-  get playlistUrl() { return get('playlist') || DEFAULT_PLAYLIST },
+  get playlistUrl() {
+    const saved = get('playlist')
+    if (!saved) return DEFAULT_PLAYLIST
+    const migrated = migrateValidatedUrl(saved)
+    if (migrated !== saved) set('playlist', migrated)
+    return migrated
+  },
   set playlistUrl(v: string) { set('playlist', v) },
 
   audioPref(id: string) { return get('aud.' + id) },

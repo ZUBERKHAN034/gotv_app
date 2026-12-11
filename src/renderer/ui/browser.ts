@@ -142,6 +142,7 @@ export function browserScreen(kind: Kind): Screen {
     if (cat === key) return
     cat = key; m.cat = key; paintCats()
     const all = pool()
+    list.index = 0
     list.setItems(key === '*' ? all : all.filter((c) => catOf(c) === key))
     empty.className = 'empty' + (list.items.length ? ' hide' : '')
     if (list.items.length) showPreview(list.items[0])
