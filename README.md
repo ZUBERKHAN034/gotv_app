@@ -22,27 +22,32 @@ These screenshots were captured from GO TV 1.0 on Apple Silicon macOS using a fr
 
 ### Set up your channels
 
-| Country and language | Personalisation and sources |
-| --- | --- |
-| <img src="docs/screenshots/country.png" width="400" alt="Country picker with India selected and a searchable country list"><br>Choose a country for Free TV. Jio TV appears in India. | <img src="docs/screenshots/categories.png" width="400" alt="Category choices including Entertainment, Movies, News, and Music"><br>Put your favourite categories first on Home. |
-| <img src="docs/screenshots/languages.png" width="400" alt="Language choices including Hindi, Marathi, English, and All languages"><br>Choose the languages you want listed. | <img src="docs/screenshots/playlist-source.png" width="400" alt="Playlist source picker with Validated list, IPTV-org, custom M3U URL, and countries"><br>Open Settings → Free TV → Playlist source to choose a source and country. |
-| <img src="docs/screenshots/settings.png" width="400" alt="Settings screen listing country, channel languages, Home categories, and startup page preferences"><br>Change these choices later in Settings → Preferences. | |
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/country.png" width="100%" alt="Country picker with India selected and a searchable country list"><br>Choose a country for Free TV. Jio TV appears in India.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/languages.png" width="100%" alt="Language choices including Hindi, Marathi, English, and All languages"><br>Choose the languages you want listed.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/categories.png" width="100%" alt="Category choices including Entertainment, Movies, News, and Music"><br>Put your favourite categories first on Home.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/playlist-source.png" width="100%" alt="Playlist source picker with Validated list, IPTV-org, custom M3U URL, and countries"><br>Open Settings → Free TV → Playlist source to choose a source and country.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/settings.png" width="100%" alt="Settings screen listing country, channel languages, Home categories, and startup page preferences"><br>Change these choices later in Settings → Preferences.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/account.png" width="100%" alt="Optional Jio TV account sign-in form"><br>In India, connect your own Jio TV account through the community <a href="https://github.com/JioTV-Go/jiotv_go">JioTV Go</a> service. The screenshot contains no account details.</td>
+  </tr>
+</table>
 
 ### Find and watch
 
-| Browse | Guide and playback |
-| --- | --- |
-| <img src="docs/screenshots/browse.png" width="400" alt="Free TV browser with category filters, channel list, and selected channel details"><br>Search or filter channels by category, then inspect one before watching. | <img src="docs/screenshots/guide.png" width="400" alt="Programme guide with channel rows, a time ruler, and scheduled shows"><br>Browse available programme listings on a timeline. |
-| <img src="docs/screenshots/player.png" width="400" alt="A live WOW Kidz Free TV stream playing in GO TV"><br>Watch live Free TV. The player offers volume, audio, quality, fit, and Picture in Picture controls when available. | |
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/screenshots/browse.png" width="100%" alt="Free TV browser with category filters, channel list, and selected channel details"><br>Search or filter channels by category, then inspect one before watching.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/guide.png" width="100%" alt="Programme guide with channel rows, a time ruler, and scheduled shows"><br>Browse available programme listings on a timeline.</td>
+  </tr>
+</table>
 
-<details>
-<summary>Optional Jio TV account screen</summary>
-
-In India, you can connect your own Jio TV account through the community [JioTV Go](https://github.com/JioTV-Go/jiotv_go) service running locally. The screenshot shows the sign-in form without account details.
-
-<p align="center"><img src="docs/screenshots/account.png" width="900" alt="Optional Jio TV account sign-in form"></p>
-
-</details>
+<p align="center"><img src="docs/screenshots/player.png" width="900" alt="A live WOW Kidz Free TV stream playing in GO TV"></p>
+<p align="center">Watch live Free TV. The player offers volume, audio, quality, fit, and Picture in Picture controls when available.</p>
 
 ## Download
 
