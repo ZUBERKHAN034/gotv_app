@@ -1066,6 +1066,9 @@ ipcMain.handle('player:view-close', (event) => {
   if (!playerView || event.sender !== playerView.webContents || event.senderFrame !== playerView.webContents.mainFrame) throw new Error('Invalid player view request');
   setImmediate(closePlayerView);
 });
+ipcMain.on('player:view-navigation-start', (event) => {
+  if (playerView && event.sender === playerView.webContents && event.senderFrame === playerView.webContents.mainFrame) pipBrowsingMain = true;
+});
 ipcMain.handle('player:view-navigate', (event, name: unknown, params: unknown) => {
   if (!playerView || event.sender !== playerView.webContents || event.senderFrame !== playerView.webContents.mainFrame || typeof name !== 'string') throw new Error('Invalid player navigation');
   if (pictureInPictureOwner) pipBrowsingMain = true;

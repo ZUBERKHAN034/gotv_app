@@ -21,6 +21,7 @@ const api: GoTvDesktopAPI = {
   pictureInPicture: (source, action, channelId, streamUrl) => ipcRenderer.invoke('player:picture-in-picture', source, action, channelId, streamUrl),
   openPlayerView: (params) => ipcRenderer.invoke('player:view-open', params),
   closePlayerView: () => ipcRenderer.invoke('player:view-close'),
+  beginPlayerViewNavigation: () => ipcRenderer.send('player:view-navigation-start'),
   navigateFromPlayerView: (name, params) => ipcRenderer.invoke('player:view-navigate', name, params),
   setMainScreen: (name) => ipcRenderer.send('desktop:main-screen', name),
   onPlayerViewNavigate(callback) {

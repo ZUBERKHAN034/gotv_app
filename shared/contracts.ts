@@ -99,6 +99,7 @@ export interface GoTvDesktopAPI {
   pictureInPicture(source: PictureInPictureSource, action: PictureInPictureAction, channelId?: string, streamUrl?: string): Promise<PictureInPictureResult>;
   openPlayerView(params: unknown): Promise<void>;
   closePlayerView(): Promise<void>;
+  beginPlayerViewNavigation(): void;
   navigateFromPlayerView(name: string, params?: unknown): Promise<void>;
   setMainScreen(name: string): void;
   onPlayerViewNavigate(callback: (name: string, params?: unknown) => void): () => void;

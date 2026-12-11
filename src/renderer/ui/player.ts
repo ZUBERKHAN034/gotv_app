@@ -116,7 +116,7 @@ export function playerScreen(p: Params): Screen {
   const controls = h('div', { class: 'ctl player-actions' }, playB, guideB, favB, qualB, audB, aspB, volumeControl, pipB)
   const hud = h('div', { class: 'hud hide' },
     h('div', { class: 'grad' }),
-    h('div', { class: 'btn small close', f: true, onclick: () => leave() }, icon('left', 22), 'Back'),
+    h('button', { class: 'btn small close player-back', type: 'button', f: true, onclick: () => leave() }, icon('left', 22), 'Back'),
     h('div', { class: 'info' },
       h('div', { class: 'ch' }, logoSlot, h('div', null, chName, chNum), star),
       ptitle, h('div', { class: 'pmeta' }, liveBadge(), pmeta), timeRow,

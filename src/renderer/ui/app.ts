@@ -31,6 +31,7 @@ const factories: { [n: string]: (p: any) => Screen } = {}
 let dialogEl: HTMLElement | null = null
 let dialogReturn: HTMLElement | null = null
 let leaving = false
+let playerViewNavigationPending = false
 let pendingNavigation: { name: Name; params?: any } | null = null
 let backgroundPlayer: { screen: Screen; params?: any } | null = null
 
@@ -46,8 +47,16 @@ export const App = {
 
   go(name: Name, params?: any) {
     if (new URLSearchParams(location.search).has('playerView') && name !== 'player') {
-      const beforeLeave = this.screen?.beforeLeave?.(name) ?? Promise.resolve()
-      void beforeLeave.catch(() => {}).then(() => window.goTvDesktop.navigateFromPlayerView(name, params))
+      if (playerViewNavigationPending) return
+      playerViewNavigationPending = true
+      window.goTvDesktop.beginPlayerViewNavigation()
+      let timeout = 0
+      const preparation = Promise.resolve().then(() => this.screen?.beforeLeave?.(name)).catch(() => {})
+      const deadline = new Promise<void>((resolve) => { timeout = window.setTimeout(resolve, 2500) })
+      void Promise.race([preparation, deadline])
+        .then(() => window.goTvDesktop.navigateFromPlayerView(name, params))
+        .catch((error) => console.error('Could not leave player view', error))
+        .finally(() => { clearTimeout(timeout); playerViewNavigationPending = false })
       return
     }
     if (!new URLSearchParams(location.search).has('playerView') && name === 'player') {
