@@ -19,7 +19,7 @@ async function seedIndiaGuide(): Promise<void> {
   await seedPromise
 }
 
-/** Free TV guide data never comes from Jio or from a guessed same-name channel. */
+/** GO TV guide data never comes from Jio or from a guessed same-name channel. */
 export const FreeGuide = {
   async programmes(channelId: string, offset = 0): Promise<Program[]> {
     const channel = Free.channels.find((item) => item.id === channelId)

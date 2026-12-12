@@ -422,7 +422,7 @@ export function playerScreen(p: Params): Screen {
   }
   function announceFallback() {
     if (!pendingFallbackNotice || disposed || errorShown) return
-    notifications.show('Playing Free TV alternative', pendingFallbackNotice)
+    notifications.show('Playing GO TV alternative', pendingFallbackNotice)
     pendingFallbackNotice = ''
   }
 
@@ -458,13 +458,13 @@ export function playerScreen(p: Params): Screen {
       if (expectedGeneration !== gen || channels[index].id !== ch.id) { freeBackupStarting = false; return false }
       activeFreeBackup = true
       pendingFallbackNotice = `${Catalog.label(ch)} · The primary stream is unavailable.`
-      loading.textContent = 'Trying the Free TV backup…'
+      loading.textContent = 'Trying the GO TV backup…'
       video.style.display = ''
       engine.load(backup, resolved)
       freeFailureTimer = window.setTimeout(() => {
         if (expectedGeneration !== gen || !activeFreeBackup) return
         activeFreeBackup = false; freeBackupStarting = false
-        showError('Backup stream did not start', `${ch.name}'s alternate Free TV stream did not start.`)
+        showError('Backup stream did not start', `${ch.name}'s alternate GO TV stream did not start.`)
       }, 20_000)
       return true
     } catch {
@@ -514,7 +514,7 @@ export function playerScreen(p: Params): Screen {
       paused = true; updateSoundControls()
     } else if (metrics.state === 'error') {
       clearTimeout(jioFailureTimer)
-      if (!fallbackToFree(ch) && !errorShown) showError('Channel unavailable', `${ch.name}'s Jio stream failed, and no matching Free TV stream is available.`)
+      if (!fallbackToFree(ch) && !errorShown) showError('Channel unavailable', `${ch.name}'s Jio stream failed, and no matching GO TV stream is available.`)
     }
   })
 
@@ -532,7 +532,7 @@ export function playerScreen(p: Params): Screen {
     clearTimeout(freeFailureTimer)
     if (activeFreeBackup) {
       activeFreeBackup = false; freeBackupStarting = false
-      showError('Backup stream unavailable', `The alternate Free TV stream also failed (${String(msg).slice(0, 60)}).`)
+      showError('Backup stream unavailable', `The alternate GO TV stream also failed (${String(msg).slice(0, 60)}).`)
       return
     }
     ready.delete(channels[index].id)
@@ -540,7 +540,7 @@ export function playerScreen(p: Params): Screen {
     else {
       const ch = channels[index], g = gen
       void tryAvailableFallback(ch, g).then((switched) => {
-        if (!switched && g === gen) { Catalog.markBad(ch.id); showError('Playback error', `The stream stopped (${String(msg).slice(0, 60)}). No different Free TV stream was available.`) }
+        if (!switched && g === gen) { Catalog.markBad(ch.id); showError('Playback error', `The stream stopped (${String(msg).slice(0, 60)}). No different GO TV stream was available.`) }
       })
     }
   }
@@ -715,23 +715,27 @@ export function playerScreen(p: Params): Screen {
     if (ch.id !== lastId) { retries = 0; activeFreeBackup = false; freeBackupStarting = false; pendingFallbackNotice = ''; aspect = aspect } // new channel: fresh retry budget
     hideError(); lastId = ch.id; program = null; upcoming = null; lastGuideCheck = 0
     showLoading()
+    let accessDenied = false
     try {
       if (!ch.url && ch.premium) {
-        const entitlement = await checkJioPremiumEntitlement(ch).catch(() => 'unknown' as const)
-        if (g !== gen) return
-        if (entitlement === 'not-entitled') {
-          if (!fallbackToFree(ch, 'Not included in your Jio plan')) {
-            showSubscriptionRequired()
+        // The provider still enforces access; check the UI status alongside playback.
+        void checkJioPremiumEntitlement(ch).catch(() => 'unknown' as const).then(entitlement => {
+          if (g !== gen || disposed) return
+          if (entitlement === 'not-entitled') {
+            accessDenied = true
+            clearTimeout(jioFailureTimer)
+            engine.stop()
+            jioFrame.src = 'about:blank'
+            if (!fallbackToFree(ch, 'Not included in your Jio plan')) showSubscriptionRequired()
           }
-          return
-        }
+        })
       }
       const cached = ready.get(ch.id); ready.delete(ch.id)
       const r = cached && Date.now() - cached.at < 90_000 ? cached : await resolve(ch)
-      if (g !== gen) return
+      if (g !== gen || accessDenied || disposed) return
       program = r.cur; upcoming = r.nxt; Catalog.pushRecent(ch.id)
       updateNativeMediaSession()
-      if (ch.url) refreshGuide()
+      refreshGuide()
       if (r.embedded) {
         engine.stop()
         video.style.display = 'none'
@@ -739,13 +743,13 @@ export function playerScreen(p: Params): Screen {
         jioFrame.classList.remove('hide')
         loading.textContent = 'Opening channel…'
         frameLoadHandler = () => {
-          if (g !== gen) return
+          if (g !== gen || accessDenied || disposed) return
           try { if (jioFrame.contentWindow?.location.href === 'about:blank') return } catch { /* cross-origin player */ }
           void (async () => {
             for (let attempt = 0; attempt < 16 && g === gen; attempt++) {
               try {
                 const state = await window.goTvDesktop.getJioPlayerState(ch.id)
-                if (g !== gen) return
+                if (g !== gen || accessDenied || disposed) return
                 if (state.ready) {
                   await controlJio('volume', volume)
                   await controlJio('mute', muted)
@@ -760,11 +764,12 @@ export function playerScreen(p: Params): Screen {
           })()
         }
         jioFrame.addEventListener('load', frameLoadHandler)
-        jioFrame.src = await JioTVGoProvider.getEmbeddedPlayerUrl(ch, preferredJioAudioLanguages(ch))
-        if (g !== gen) return
+        const playerUrl = await JioTVGoProvider.getEmbeddedPlayerUrl(ch, preferredJioAudioLanguages(ch))
+        if (g !== gen || accessDenied || disposed) return
+        jioFrame.src = playerUrl
         jioFailureTimer = window.setTimeout(() => {
           if (g !== gen || !embeddedPlayer || jioPlaying) return
-          if (!fallbackToFree(ch)) showError('Channel unavailable', `${ch.name}'s Jio stream did not start, and no matching Free TV stream is available.`)
+          if (!fallbackToFree(ch)) showError('Channel unavailable', `${ch.name}'s Jio stream did not start, and no matching GO TV stream is available.`)
         }, 60_000)
       } else {
         embeddedPlayer = false
@@ -777,7 +782,7 @@ export function playerScreen(p: Params): Screen {
           freeFailureTimer = window.setTimeout(() => {
             if (g !== gen || activeFreeBackup) return
             void tryAvailableFallback(ch, g).then((switched) => {
-              if (!switched && g === gen && !activeFreeBackup) showError('Channel unavailable', `${ch.name} did not start, and no different Free TV stream was available.`)
+              if (!switched && g === gen && !activeFreeBackup) showError('Channel unavailable', `${ch.name} did not start, and no different GO TV stream was available.`)
             })
           }, 25_000)
         }
@@ -785,7 +790,7 @@ export function playerScreen(p: Params): Screen {
       showInfo()
       prefetch(index + 1); prefetch(index - 1)
     } catch (e) {
-      if (g !== gen) return
+      if (g !== gen || accessDenied || disposed) return
       if (await tryAvailableFallback(ch, g)) return
       const msg = String((e as Error).message || '')
       showError('Channel unavailable', (ch.url ? `${ch.name} can't be played right now. Free streams go offline often, so try another channel.`

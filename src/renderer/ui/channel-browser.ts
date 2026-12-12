@@ -33,7 +33,7 @@ export function channelBrowserScreen(kind: Kind): Screen {
   }) : null
   const el = h('div', { class: 'screen channel-browser-screen' },
     h('main', { class: 'channel-browser-content' },
-      h('div', { class: 'channel-browser-toolbar' }, h('h1', null, kind === 'jio' ? 'Jio TV' : kind === 'free' ? 'Free TV' : 'HD'), grouping),
+      h('div', { class: 'channel-browser-toolbar' }, h('h1', null, kind === 'jio' ? 'Jio TV' : kind === 'free' ? 'GO TV' : 'HD'), grouping),
       h('div', { class: 'channel-browser-layout' }, categoryList, scroll)), header.el)
   scroll.addEventListener('scroll', () => { state.scroll = scroll.scrollTop }, { passive: true })
   const observer = new IntersectionObserver(entries => {
@@ -47,7 +47,7 @@ export function channelBrowserScreen(kind: Kind): Screen {
   }
   function category(ch: Channel): string {
     if (kind === 'free') return Free.catName(ch.lang)
-    if (kind === 'hd') return ch.url ? 'Free TV' : 'Jio TV'
+    if (kind === 'hd') return ch.url ? 'GO TV' : 'Jio TV'
     return state.byGenre ? String(GENRES.some(([id]) => id === ch.cat) ? ch.cat : 0) : String(ch.lang)
   }
   function categoryName(key: string): string {

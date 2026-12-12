@@ -12,7 +12,8 @@ export interface Resolved { cur: Program | null; nxt: Program | null; play: Play
 /** Looks up the guide and stream URL for [ch]. Free channels play their own URL. */
 export async function resolve(ch: Channel): Promise<Resolved> {
   if (ch.url) return { cur: null, nxt: null, play: { url: ch.url, dash: ch.url.split('?')[0].slice(-4) === '.mpd', license: '' }, at: Date.now() }
-  const epg = await Epg.load(ch.id)
+  // Programme metadata must never delay opening a live stream.
+  const epg = Epg.cached(ch.id) || []
   const cur = Epg.now(epg)
   const play = await Api.streamUrl(ch, cur)
   return { cur, nxt: Epg.next(epg), play, at: Date.now(), embedded: true }
@@ -60,7 +61,7 @@ export class Engine {
     if (r.play.dash) { if (this.onError) this.onError('This channel uses DRM playback, which is not supported on this TV yet.'); return }
     if (ch.url) { // third-party streams use hls.js for HLS because Chromium on macOS has no reliable native HLS path.
       if (/\.m3u8(?:$|[?#])/i.test(r.play.url) && Hls.isSupported()) {
-        const hls = new Hls({ enableWorker: false, startFragPrefetch: !this.preview, maxBufferLength: this.preview ? 8 : 30, backBufferLength: this.preview ? 0 : 10 })
+        const hls = new Hls({ enableWorker: true, startFragPrefetch: !this.preview, maxBufferLength: this.preview ? 8 : 30, backBufferLength: this.preview ? 0 : 10 })
         this.hls = hls
         if (this.preview) hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
           let cap = -1
@@ -89,7 +90,7 @@ export class Engine {
       }
     }
     const hls = new Hls({
-      loader: KeyLoader as any, enableWorker: false, startFragPrefetch: true,
+      loader: KeyLoader as any, enableWorker: true, startFragPrefetch: true,
       maxBufferLength: this.preview ? 8 : 30, backBufferLength: 10,
       xhrSetup: (xhr: XMLHttpRequest, u: string) => {
         if (u.indexOf('.pkey') >= 0) { // the stream key: webOS fetches it through the helper service; Tizen has none, so send the headers from the page (best effort, see docs/tizen-install.md)

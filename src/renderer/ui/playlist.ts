@@ -10,7 +10,7 @@ import { countryFlag, FALLBACK_COUNTRIES, loadCountries, type CountryOption } fr
 import { App, type Name, type Screen } from './app'
 import { artBg } from './widgets'
 
-/** Choose a country using the current provider. Source controls live in Free TV settings. */
+/** Choose a country using the current provider. Source controls live in GO TV settings. */
 export function playlistScreen(params?: { backCat?: number; returnTo?: Name; sourceOnly?: boolean; modal?: boolean; onDone?: () => void; onCancel?: () => void }): Screen {
   if (params?.sourceOnly) return playlistSourceScreen(params)
   let disposed = false
@@ -101,7 +101,7 @@ export function playlistScreen(params?: { backCat?: number; returnTo?: Name; sou
     h('div', { class: 'bg-art', style: { background: artBg('language') } }), h('div', { class: 'bg-shade' }),
     h('div', { class: 'lleft playlist-editor' },
       h('h1', { class: 'playlist-heading' }, 'Where do you watch TV?'),
-      h('p', { class: 'playlist-intro' }, 'Choose where you watch Free TV. You can manage your playlist source in Settings.'), status),
+      h('p', { class: 'playlist-intro' }, 'Choose where you watch GO TV. You can manage your playlist source in Settings.'), status),
     h('main', { class: 'card2 playlist-countries' },
       h('div', { class: 'playlist-country-header' }, h('h2', { class: 'playlist-country-heading' }, 'Choose a country'), detectAction.el), searchField.el, presetList,
       h('div', { class: 'playlist-actions' },

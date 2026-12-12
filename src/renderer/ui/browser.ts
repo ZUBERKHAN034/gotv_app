@@ -13,7 +13,7 @@ import { publicPreviewSource } from './preview-source'
 import { glassPrimaryAction, glassAction } from './glass'
 import { channelBrowserScreen } from './channel-browser'
 
-/** JioTV, Free TV and HD: categories | channel list | live preview. One screen, three pools (port of LiveTvActivity / FreeTvActivity / HdTvActivity). */
+/** JioTV, GO TV and HD: categories | channel list | live preview. One screen, three pools (port of LiveTvActivity / FreeTvActivity / HdTvActivity). */
 
 type Kind = 'jio' | 'free' | 'hd'
 interface Cat { key: string; label: string; count: number }
@@ -71,7 +71,7 @@ export function browserScreen(kind: Kind): Screen {
   }
   function catOf(c: Channel): string {
     if (kind === 'free') return Free.catName(c.lang)
-    if (kind === 'hd') return c.url ? 'Free TV' : 'Jio TV'
+    if (kind === 'hd') return c.url ? 'GO TV' : 'Jio TV'
     if (byGenre) return String(GENRES.some((g) => g[0] === c.cat) ? c.cat : 0)
     return String(c.lang)
   }
@@ -88,7 +88,7 @@ export function browserScreen(kind: Kind): Screen {
   function defaultOrder(counts: { [k: string]: number }): string[] {
     const keys = Object.keys(counts)
     if (kind === 'free') return Free.cats.filter((c) => counts[c])
-    if (kind === 'hd') return ['Jio TV', 'Free TV'].filter((c) => counts[c])
+    if (kind === 'hd') return ['Jio TV', 'GO TV'].filter((c) => counts[c])
     if (byGenre) return GENRES.map((g) => String(g[0])).concat('0').filter((k) => counts[k])
     return keys.sort((a, b) => (a === '1' ? 0 : a === '6' ? 1 : 2) - (b === '1' ? 0 : b === '6' ? 1 : 2) || counts[b] - counts[a])
   }
@@ -179,7 +179,7 @@ export function browserScreen(kind: Kind): Screen {
     pLang.textContent = langName(ch.lang) + (ch.hd ? ' · HD' : '')
     pSub.textContent = Catalog.label(ch) + ' · ' + Catalog.numberOf(ch)
     pTitle.textContent = Catalog.label(ch)
-    pMeta.textContent = ch.url ? (kind === 'hd' ? 'Free TV' : Free.catName(ch.lang)) + (ch.hd ? ' · HD' : '') + ' · a free stream, availability varies' : ''
+    pMeta.textContent = ch.url ? (kind === 'hd' ? 'GO TV' : Free.catName(ch.lang)) + (ch.hd ? ' · HD' : '') + ' · a free stream, availability varies' : ''
     clear(pAccess); if (ch.premium && !ch.url) pAccess.appendChild(premiumBadge(ch))
     pDesc.textContent = ch.url ? 'A free stream from the community iptv-org playlist. Availability varies, and some channels may be offline.' : ''
     pTm.className = 'tm hide'

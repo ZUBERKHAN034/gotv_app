@@ -56,7 +56,7 @@ export function freeGuideScreen(params?: { modal?: boolean; onCancel?: () => voi
     const matched = status?.matchedChannels || 0
     coverage.textContent = busy ? 'Updating guides…' : total
       ? `${matched.toLocaleString()} of ${total.toLocaleString()} channels have listings.`
-      : sources.length ? 'Listings appear when channels are matched.' : 'Programme information for Free TV.'
+      : sources.length ? 'Listings appear when channels are matched.' : 'Programme information for GO TV.'
     addAction.setDisabled(busy); fileAction.setDisabled(busy); input.disabled = busy
     info.textContent = message || (!busy && status?.availableThrough && status.availableThrough < Date.now()
       ? 'No current listings. Your channels are still available to watch.' : '')

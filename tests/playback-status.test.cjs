@@ -13,7 +13,7 @@ test('playback status tracks play/pause, rejects non-player reports and clears o
     mainWindow: { webContents: main, isDestroyed: () => false, contentView: { removeChildView() {} } },
     playerView: { webContents: player }, playbackStatus: null,
     pipBrowsingMain: true, pictureInPictureOwner: {}, activePiPWindow: () => null,
-    playerFrames: new Map(), freeMiniWindow: null, jioMiniWindow: null,
+    scheduleWindowsPlayer() {}, playerFrames: new Map(), freeMiniWindow: null, jioMiniWindow: null,
   })
   const trust = built.slice(built.indexOf('function trustedMainFrame('), built.indexOf("ipcMain.handle('player:view-open'"))
   const handlersSource = built.slice(built.indexOf("ipcMain.handle('player:playback-status'"), built.indexOf("ipcMain.handle('player:view-close'"))
@@ -32,7 +32,7 @@ test('playback status tracks play/pause, rejects non-player reports and clears o
   report(fromPlayer, 'other', 'yes')
   assert.equal(get(fromMain).channelId, 'f123')
   assert.throws(() => get({ sender: {}, senderFrame: {} }))
-  const close = built.slice(built.indexOf('function closePlayerView()'), built.indexOf('async function openPlayerView('))
+  const close = built.slice(built.indexOf('function closePlayerView()'), built.indexOf('function createPlayerRenderer('))
   vm.runInContext(close + '\nclosePlayerView()', context)
   assert.equal(get(fromMain), null)
 })

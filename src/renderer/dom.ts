@@ -75,12 +75,13 @@ const P: Record<string, string> = {
   logout: 'M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z',
   account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4.42 0-8 2.01-8 4.5V20h16v-1.5c0-2.49-3.58-4.5-8-4.5z',
   accountAdd: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4.42 0-8 2.01-8 4.5V20h11v-1.5c0-1.6.63-3.07 1.67-4.15A11.6 11.6 0 0 0 12 14zm8 1h-2v3h-3v2h3v3h2v-3h3v-2h-3v-3z',
+  tv: 'M4 4.5h16a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V6A1.5 1.5 0 0 1 4 4.5zM12 17.5V21m-3 0h6',
   list: 'M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z',
 }
 
 export function icon(name: string, size = 24, color?: string): HTMLElement {
   const s = h('span', { class: 'ic', style: { width: size + 'px', height: size + 'px' } })
-  const paint = name === 'delete' ? `fill="none" stroke="${color || 'currentColor'}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"` : `fill="${color || 'currentColor'}"`
+  const paint = (name === 'delete' || name === 'tv') ? `fill="none" stroke="${color || 'currentColor'}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"` : `fill="${color || 'currentColor'}"`
   s.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" ${paint}><path d="${P[name] || ''}"/></svg>`
   return s
 }

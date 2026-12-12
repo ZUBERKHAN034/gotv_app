@@ -1,3 +1,4 @@
+import { PreparedPlayer } from './services/prepared-player';
 import { app, BrowserWindow, components, dialog, ipcMain, Menu, screen, session, webFrameMain, WebContentsView, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -8,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 import type { DesktopChannel, DesktopProgram, DesktopRuntime, JioPlayerAction, JioPlayerState, PictureInPictureAction, PictureInPictureResult, PictureInPictureSource, PlayerMediaDetails, PlayerMetrics } from '../shared/contracts';
 import { JioTVGoService } from './services/jiotv-go';
 import { FreeEpgService } from './services/free-epg';
-import { checkPremiumEntitlement } from './services/premium-entitlement';
+import { createEntitlementChecker } from './services/premium-entitlement';
 import { EMBEDDED_PLAYER_CSS } from './embedded-player-style';
 
 const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
+const entitlementChecker = createEntitlementChecker(SERVICE_ORIGIN);
 const JIO_CHANNEL_LOGO_ORIGIN = 'https://jiotv.catchup.cdn.jio.com/dare_images/images/';
 const APP_ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..', '..');
 const appDataDirectory = app.getPath('appData');
@@ -241,33 +243,58 @@ function closePlayerView(): void {
   playerFrames.clear();
   freeMiniWindow = null;
   jioMiniWindow = null;
+  scheduleWindowsPlayer();
 }
 
-async function openPlayerView(params: unknown): Promise<void> {
-  if (!mainWindow || mainWindow.isDestroyed() || !params || typeof params !== 'object') throw new Error('Player window unavailable.');
-  closePlayerView();
-  pipBrowsingMain = false;
+function createPlayerRenderer(): { view: WebContentsView; ready: Promise<void> } {
   const view = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, 'preload.js'), contextIsolation: true,
     nodeIntegration: false, sandbox: true, backgroundThrottling: false,
   } });
-  playerView = view;
-  mainWindow.contentView.addChildView(view);
-  sizePlayerView();
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('did-frame-finish-load', inspectPlayerFrame);
   view.webContents.on('will-navigate', (event, target) => {
     try { if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', 'index.html')) event.preventDefault(); }
     catch { event.preventDefault(); }
   });
+  const ready = view.webContents.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'), { query: { playerView: '1' } });
+  return { view, ready };
+}
+
+const windowsPlayer = new PreparedPlayer(createPlayerRenderer, view => {
+  if (!view.webContents.isDestroyed()) view.webContents.close();
+});
+let preparePlayerTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleWindowsPlayer(): void {
+  if (process.platform !== 'win32') return;
+  if (preparePlayerTimer) clearTimeout(preparePlayerTimer);
+  preparePlayerTimer = setTimeout(() => {
+    preparePlayerTimer = null;
+    if (!isQuitting && mainWindow && !mainWindow.isDestroyed() && !playerView) {
+      try { windowsPlayer.prepare(); } catch { /* A click can retry without a prepared renderer. */ }
+    }
+  }, 2500);
+  preparePlayerTimer.unref();
+}
+
+async function openPlayerView(params: unknown): Promise<void> {
+  if (!mainWindow || mainWindow.isDestroyed() || !params || typeof params !== 'object') throw new Error('Player window unavailable.');
+  closePlayerView();
+  pipBrowsingMain = false;
+  const { view, ready } = process.platform === 'win32' ? windowsPlayer.take() : createPlayerRenderer();
+  playerView = view;
+  mainWindow.contentView.addChildView(view);
+  sizePlayerView();
   try {
-    await view.webContents.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'), { query: { playerView: '1' } });
+    await ready;
     if (playerView === view) {
       view.webContents.send('player:view-init', params);
       view.webContents.focus();
     }
   } catch (error) {
-    if (playerView === view) closePlayerView();
+    // A newer channel selection owns the window; do not fall back to an older one.
+    if (playerView !== view) return;
+    closePlayerView();
     throw error;
   }
 }
@@ -319,7 +346,7 @@ async function runFreeMiniPlayer(action: PictureInPictureAction, streamUrl?: str
     parkPiPWindow(freeMiniWindow, 'free');
     return { active: false };
   }
-  if (!streamUrl) return { active: false, error: 'Free TV stream is still opening.' };
+  if (!streamUrl) return { active: false, error: 'GO TV stream is still opening.' };
   if (jioMiniWindow && !jioMiniWindow.isDestroyed() && !jioMiniWindow.isVisible()) { clearWarmPiPTimer(); jioMiniWindow.close(); }
   const mainFrame = mainWindow!.webContents.mainFrame;
   const originalState = await mainFrame.executeJavaScript(`(() => {
@@ -328,7 +355,7 @@ async function runFreeMiniPlayer(action: PictureInPictureAction, streamUrl?: str
       ? { volume: video.volume, muted: video.muted, paused: video.paused }
       : null;
   })()`) as { volume: number; muted: boolean; paused: boolean } | null;
-  if (!originalState) return { active: false, error: 'Wait for the Free TV video to start.' };
+  if (!originalState) return { active: false, error: 'Wait for the GO TV video to start.' };
   if (freeMiniWindow && !freeMiniWindow.isDestroyed()) {
     if (freeMiniStreamUrl !== streamUrl) { clearWarmPiPTimer(); freeMiniWindow.close(); }
     else {
@@ -371,7 +398,7 @@ async function runFreeMiniPlayer(action: PictureInPictureAction, streamUrl?: str
       if (ready) break;
       await new Promise<void>((resolve) => setTimeout(resolve, 250));
     }
-    if (!ready || mini.isDestroyed()) throw new Error('Free TV stream did not start in the mini player.');
+    if (!ready || mini.isDestroyed()) throw new Error('GO TV stream did not start in the mini player.');
     if (originalState.paused) await mini.webContents.executeJavaScript('document.querySelector("video")?.pause()');
     mini.webContents.setAudioMuted(false);
     mainWindow!.webContents.setAudioMuted(true);
@@ -381,7 +408,7 @@ async function runFreeMiniPlayer(action: PictureInPictureAction, streamUrl?: str
   } catch (error) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setAudioMuted(false);
     if (!mini.isDestroyed()) mini.close();
-    return { active: false, error: error instanceof Error ? error.message : 'Could not open the Free TV mini player.' };
+    return { active: false, error: error instanceof Error ? error.message : 'Could not open the GO TV mini player.' };
   }
 }
 
@@ -885,9 +912,13 @@ function createWindow(): void {
   if (process.platform !== 'darwin') window.setMenu(null);
   window.setMenuBarVisibility(false);
   mainWindow = window;
-  window.once('ready-to-show', () => {
+  const showWindow = () => {
     if (mainWindow === window && !window.isDestroyed()) window.show();
-  });
+  };
+  // Slow GPU initialization must not leave the process invisible on Windows.
+  const showDeadline = setTimeout(showWindow, 800);
+  window.once('ready-to-show', () => { clearTimeout(showDeadline); showWindow(); });
+  window.once('closed', () => clearTimeout(showDeadline));
   window.on('blur', () => {
     if (!window.isDestroyed()) window.webContents.send('desktop:window-blur');
     if (playerView && !playerView.webContents.isDestroyed()) playerView.webContents.send('desktop:window-blur');
@@ -907,6 +938,7 @@ function createWindow(): void {
       if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', rendererPage)) event.preventDefault();
     } catch { event.preventDefault(); }
   });
+  window.webContents.once('did-finish-load', scheduleWindowsPlayer);
   void window.loadFile(path.join(APP_ROOT, 'renderer', rendererPage));
   window.on('close', (event) => {
     if (quitConfirmed || isQuitting) return;
@@ -920,6 +952,8 @@ function createWindow(): void {
     void confirmQuit();
   });
   window.on('closed', () => {
+    if (preparePlayerTimer) clearTimeout(preparePlayerTimer);
+    windowsPlayer.clear();
     if (mainWindow === window) mainWindow = null;
     closePlayerView();
     clearWarmPiPTimer();
@@ -1236,7 +1270,7 @@ ipcMain.handle('provider:epg', async (event, channelId: unknown, offset: unknown
 });
 ipcMain.handle('provider:premium-entitlement', (event, channelId: unknown) => {
   if (!trustedMainFrame(event) || typeof channelId !== 'string') throw new Error('Invalid entitlement request');
-  return checkPremiumEntitlement(channelId, SERVICE_ORIGIN);
+  return entitlementChecker.check(channelId);
 });
 ipcMain.handle('provider:player-url', (event, channelId: unknown, preferredAudioLanguages: unknown) => {
   if (!trustedMainFrame(event)) {
@@ -1279,11 +1313,11 @@ ipcMain.handle('player:picture-in-picture', async (event, source: unknown, actio
   if (!trustedMainFrame(event) || !['free', 'jio'].includes(String(source)) || !['enter', 'exit', 'state'].includes(String(action)))
     throw new Error('Invalid Picture in Picture request');
   if (source === 'jio' && (typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId))) throw new Error('Invalid Jio channel');
-  if (source === 'free' && channelId !== undefined) throw new Error('Invalid Free TV request');
+  if (source === 'free' && channelId !== undefined) throw new Error('Invalid GO TV request');
   if (source === 'free' && action === 'enter') {
-    if (typeof streamUrl !== 'string' || streamUrl.length > 4096) throw new Error('Invalid Free TV stream');
+    if (typeof streamUrl !== 'string' || streamUrl.length > 4096) throw new Error('Invalid GO TV stream');
     try { if (!['http:', 'https:'].includes(new URL(streamUrl).protocol)) throw new Error(); }
-    catch { throw new Error('Invalid Free TV stream'); }
+    catch { throw new Error('Invalid GO TV stream'); }
   } else if (streamUrl !== undefined) throw new Error('Unexpected stream URL');
   if (playerView && event.sender === playerView.webContents) {
     if (action === 'state') return { active: pictureInPictureOwner?.source === source };
@@ -1423,6 +1457,7 @@ ipcMain.handle('desktop:jio-verify-otp', async (_event, phoneNumber: unknown, ot
   if (!response.ok) return { ok: false, message: 'Could not verify the code. Try again.' };
   const result: unknown = await response.json().catch(() => null);
   const ok = !!result && typeof result === 'object' && (result as Record<string, unknown>).status === 'success';
+  if (ok) entitlementChecker.clear();
   // The service's OTP response includes credentials; expose only display details.
   const data = result && typeof result === 'object' ? result as Record<string, unknown> : {};
   const profile = data.profile && typeof data.profile === 'object' ? data.profile as Record<string, unknown> : {};
@@ -1431,6 +1466,7 @@ ipcMain.handle('desktop:jio-verify-otp', async (_event, phoneNumber: unknown, ot
   return { ok, message: ok ? '' : 'That code is invalid or expired. Try again.', ...(ok ? { profile: { phone: phoneNumber, name, photo } } : {}) };
 });
 ipcMain.handle('desktop:jio-logout', async () => {
+  entitlementChecker.clear();
   const response = await fetch(`${SERVICE_ORIGIN}/logout`, { redirect: 'manual', signal: AbortSignal.timeout(12_000) });
   if (!response.ok && (response.status < 300 || response.status >= 400)) throw new Error('Could not disconnect the account. Try again.');
 });

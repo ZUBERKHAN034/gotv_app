@@ -20,10 +20,10 @@ function setup(value = null) {
     async intersect() { for (const observer of observers) observer.callback(observer.targets.map(target => ({ target, isIntersecting: true }))); await Promise.resolve(); await Promise.resolve() } }
 }
 const plan = status => status.children.find(child => child.className === 'channel-plan')
-test('public channels show Live and Free TV without a plan claim or account request', async () => {
+test('public channels show Live and GO TV without a plan claim or account request', async () => {
   const s = setup('entitled'), status = s.status({ id: 'free', url: 'https://example.com/live.m3u8', premium: true })
   assert.equal(status.children[0].children[1], 'Live')
-  assert.equal(status.children[1].children[0], 'Free TV')
+  assert.equal(status.children[1].children[0], 'GO TV')
   assert.equal(plan(status).hidden, true); await s.intersect(); assert.deepEqual(s.checked, [])
 })
 test('a Jio plan badge stays hidden until entitlement is confirmed', async () => {

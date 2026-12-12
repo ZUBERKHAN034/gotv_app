@@ -26,3 +26,30 @@ export async function checkPremiumEntitlement(
     return 'unknown';
   }
 }
+
+/** Share sidebar/player probes without carrying results across account changes. */
+export function createEntitlementChecker(origin: string, request: typeof fetch = fetch) {
+  const cache = new Map<string, { value: PremiumEntitlement; expires: number }>();
+  const pending = new Map<string, Promise<PremiumEntitlement>>();
+  let generation = 0;
+  return {
+    clear() { generation++; cache.clear(); pending.clear(); },
+    check(id: string): Promise<PremiumEntitlement> {
+      const hit = cache.get(id);
+      if (hit && hit.expires > Date.now()) return Promise.resolve(hit.value);
+      const existing = pending.get(id);
+      if (existing) return existing;
+      const started = generation;
+      const task = checkPremiumEntitlement(id, origin, request).then(value => {
+        if (started !== generation) return 'unknown' as const;
+        if (value !== 'unknown') {
+          if (cache.size >= 512) cache.delete(cache.keys().next().value!);
+          cache.set(id, { value, expires: Date.now() + 60_000 });
+        }
+        return value;
+      }).finally(() => { if (pending.get(id) === task) pending.delete(id); });
+      pending.set(id, task);
+      return task;
+    },
+  };
+}
