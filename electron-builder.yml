@@ -31,7 +31,7 @@ extraResources:
     to: jiotv_go
   - from: build/ipinfo-token
     to: ipinfo-token
-asar: false
+asar: true
 mac:
   icon: build/go-tv-icon.png
   target:
@@ -42,6 +42,7 @@ mac:
 win:
   icon: build/go-tv-icon.png
   target:
+    - nsis
     - portable
 linux:
   icon: build/go-tv-icon.png
@@ -49,3 +50,8 @@ linux:
   target:
     - AppImage
 electronDist: node_modules/electron/dist
+
+nsis:
+  artifactName: GO-TV-${version}-win-${arch}-Setup.${ext}
+  oneClick: true
+  perMachine: false

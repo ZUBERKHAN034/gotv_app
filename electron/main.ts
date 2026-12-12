@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 import type { DesktopChannel, DesktopProgram, DesktopRuntime, JioPlayerAction, JioPlayerState, PictureInPictureAction, PictureInPictureResult, PictureInPictureSource, PlayerMediaDetails, PlayerMetrics } from '../shared/contracts';
 import { JioTVGoService } from './services/jiotv-go';
 import { FreeEpgService } from './services/free-epg';
-import { checkPremiumEntitlement } from './services/premium-entitlement';
+import { createEntitlementChecker } from './services/premium-entitlement';
 import { EMBEDDED_PLAYER_CSS } from './embedded-player-style';
 
 const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
+const entitlementChecker = createEntitlementChecker(SERVICE_ORIGIN);
 const JIO_CHANNEL_LOGO_ORIGIN = 'https://jiotv.catchup.cdn.jio.com/dare_images/images/';
 const APP_ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..', '..');
 const appDataDirectory = app.getPath('appData');
@@ -885,9 +886,13 @@ function createWindow(): void {
   if (process.platform !== 'darwin') window.setMenu(null);
   window.setMenuBarVisibility(false);
   mainWindow = window;
-  window.once('ready-to-show', () => {
+  const showWindow = () => {
     if (mainWindow === window && !window.isDestroyed()) window.show();
-  });
+  };
+  // Slow GPU initialization must not leave the process invisible on Windows.
+  const showDeadline = setTimeout(showWindow, 800);
+  window.once('ready-to-show', () => { clearTimeout(showDeadline); showWindow(); });
+  window.once('closed', () => clearTimeout(showDeadline));
   window.on('blur', () => {
     if (!window.isDestroyed()) window.webContents.send('desktop:window-blur');
     if (playerView && !playerView.webContents.isDestroyed()) playerView.webContents.send('desktop:window-blur');
@@ -1236,7 +1241,7 @@ ipcMain.handle('provider:epg', async (event, channelId: unknown, offset: unknown
 });
 ipcMain.handle('provider:premium-entitlement', (event, channelId: unknown) => {
   if (!trustedMainFrame(event) || typeof channelId !== 'string') throw new Error('Invalid entitlement request');
-  return checkPremiumEntitlement(channelId, SERVICE_ORIGIN);
+  return entitlementChecker.check(channelId);
 });
 ipcMain.handle('provider:player-url', (event, channelId: unknown, preferredAudioLanguages: unknown) => {
   if (!trustedMainFrame(event)) {
@@ -1423,6 +1428,7 @@ ipcMain.handle('desktop:jio-verify-otp', async (_event, phoneNumber: unknown, ot
   if (!response.ok) return { ok: false, message: 'Could not verify the code. Try again.' };
   const result: unknown = await response.json().catch(() => null);
   const ok = !!result && typeof result === 'object' && (result as Record<string, unknown>).status === 'success';
+  if (ok) entitlementChecker.clear();
   // The service's OTP response includes credentials; expose only display details.
   const data = result && typeof result === 'object' ? result as Record<string, unknown> : {};
   const profile = data.profile && typeof data.profile === 'object' ? data.profile as Record<string, unknown> : {};
@@ -1431,6 +1437,7 @@ ipcMain.handle('desktop:jio-verify-otp', async (_event, phoneNumber: unknown, ot
   return { ok, message: ok ? '' : 'That code is invalid or expired. Try again.', ...(ok ? { profile: { phone: phoneNumber, name, photo } } : {}) };
 });
 ipcMain.handle('desktop:jio-logout', async () => {
+  entitlementChecker.clear();
   const response = await fetch(`${SERVICE_ORIGIN}/logout`, { redirect: 'manual', signal: AbortSignal.timeout(12_000) });
   if (!response.ok && (response.status < 300 || response.status >= 400)) throw new Error('Could not disconnect the account. Try again.');
 });

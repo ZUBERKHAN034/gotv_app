@@ -15,3 +15,5 @@ docs/DRM_TEST_RESULTS.md
 .cache/
 *.log
 .DS_Store
+
+release-go-tv-performance/

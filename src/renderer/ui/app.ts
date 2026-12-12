@@ -1,6 +1,6 @@
 import { onboardingArtwork } from './onboarding-artwork'
 import { LAUNCH_SWEEP } from './launch-transition'
-import { sweepFrom, sweepPage, warmSweep } from '../components/liquid-glass/glass-sweep'
+import { sweepFrom, sweepPage } from '../components/liquid-glass/glass-sweep'
 import { Order } from './reorder'
 import { Catalog } from '../catalog'
 import { Free } from '../free'
@@ -393,13 +393,11 @@ function splash(next: () => void) {
   let finished = false
   let deadline = 0
   let removeServiceListener: (() => void) | null = null
-  let stopWarming = () => {}
   const finish = () => {
     if (finished || !painted || !shownLongEnough || !ready) return
     finished = true
     window.clearTimeout(deadline)
     removeServiceListener?.()
-    stopWarming()
     const message = status.querySelector('p')
     if (message) message.textContent = returning ? 'Let’s watch.' : 'Let’s get started.'
     let changed = false
@@ -422,8 +420,8 @@ function splash(next: () => void) {
   }
   window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
     painted = true
-    if (returning) stopWarming = warmSweep(status, sweep.from)
-    window.setTimeout(() => { shownLongEnough = true; finish() }, 1_450)
+    // Compile the sweep only when needed; do not capture the entire page during startup.
+    window.setTimeout(() => { shownLongEnough = true; finish() }, 350)
     if (!ready) deadline = window.setTimeout(() => { ready = true; finish() }, 2_000)
   }))
 }

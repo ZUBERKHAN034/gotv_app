@@ -71,7 +71,7 @@ export function installLiquidSurfaces(screen: HTMLElement) {
 
 export function glassLaunchStatus(returning = false, name = '') {
   const view = island('launch-status-slot')
-  view.render(<GlassCard tint={.5} blur={3} live optics={{ cursorLight: false, light: 0, dispersion: 0 }} className="launch-glass-panel">
+  view.render(<GlassCard tint={.5} blur={3} optics={{ cursorLight: false, light: 0, dispersion: 0 }} className="launch-glass-panel">
     <div className="launch-indicator" aria-hidden="true">
       {Array.from({ length: 12 }, (_, i) => <span key={i} style={{ transform: `rotate(${i * 30}deg)`, animationDelay: `${-1.2 + i * .1}s` }} />)}
     </div>

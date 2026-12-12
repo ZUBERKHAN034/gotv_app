@@ -10,8 +10,8 @@ await build({
   target: 'chrome130',
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
-  minify: false,
-  sourcemap: true,
+  minify: true,
+  sourcemap: false,
   legalComments: 'none',
   logLevel: 'info',
 });
