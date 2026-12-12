@@ -3,17 +3,20 @@ import { Catalog, Epg } from '../catalog'
 import { enableCardPreview } from './card-preview'
 import { focused, setFocus } from '../nav/focus'
 import { Free } from '../free'
-import { LANGUAGES, type Channel } from '../types'
+import { LANGUAGES, type Channel, type Program } from '../types'
 import { PremiumAccess } from '../premium-access'
 
 /** Shared building blocks: generated artwork, channel logo, LIVE badge, cards and the virtualised channel list. */
 
-function hash(s: string): number { let x = 0; for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) | 0; return Math.abs(x) }
+/** A shared neutral surface when programme artwork is unavailable. */
+export function artBg(_id: string): string {
+  return '#191a1d'
+}
 
-/** Gradient artwork chosen per channel (the service provides no stills). */
-export function artBg(id: string): string {
-  const a = hash(id) % 360, b = (a + 60 + (hash(id + 'x') % 90)) % 360
-  return `radial-gradient(ellipse at 28% 30%,hsla(${a},70%,45%,.55),rgba(0,0,0,0) 60%),radial-gradient(ellipse at 78% 70%,hsla(${b},65%,40%,.5),rgba(0,0,0,0) 62%),linear-gradient(135deg,hsl(${a},35%,14%),hsl(${b},40%,9%))`
+/** A quiet reflection of the channel's own artwork, beneath its readable logo. */
+export function channelAmbient(ch: Channel): HTMLElement {
+  return h('div', { class: 'channel-art-ambient', 'aria-hidden': 'true',
+    style: ch.logo ? { backgroundImage: 'url(' + JSON.stringify(ch.logo) + ')' } : {} })
 }
 
 export function logoBox(ch: Channel, size = 56): HTMLElement {
@@ -28,6 +31,7 @@ export function logoBox(ch: Channel, size = 56): HTMLElement {
   return el
 }
 
+const programmeCards = new WeakMap<HTMLElement, (programmes: Program[]) => void>()
 const posterCards = new Map<HTMLElement, Channel>()
 const posterObserver = new IntersectionObserver((entries) => {
   for (const entry of entries) {
@@ -39,14 +43,22 @@ const posterObserver = new IntersectionObserver((entries) => {
     if (!channel) continue
     Epg.load(channel.id).then((programmes) => {
       if (!card.isConnected) return
-      const poster = (Epg.now(programmes) || programmes.find((item) => item.start > Date.now()))?.poster
+      programmeCards.get(card)?.(programmes)
+      const programme = Epg.now(programmes) || programmes.find((item) => item.start > Date.now())
+      // Empty guide entries can include generic provider artwork. Keep the channel identity instead.
+      if (!programme || /^(no data|no programme|no information|unknown)$/i.test(programme.title.trim())) return
+      const poster = programme.poster
       if (!poster) return
       const image = new Image()
       image.onload = () => {
         if (!card.isConnected) return
-        card.style.backgroundImage = 'linear-gradient(180deg,rgba(7,8,10,.1),rgba(7,8,10,.22)),url("' + poster + '")'
-        card.style.backgroundSize = 'cover'
-        card.style.backgroundPosition = 'center'
+        const artwork = card.querySelector<HTMLElement>('.home-card-artwork')
+        if (artwork) artwork.style.backgroundImage = 'url(' + JSON.stringify(poster) + ')'
+        else {
+          card.style.backgroundImage = 'linear-gradient(180deg,rgba(7,8,10,.1),rgba(7,8,10,.22)),url("' + poster + '")'
+          card.style.backgroundSize = 'cover'
+          card.style.backgroundPosition = 'center'
+        }
         card.classList.add('has-poster')
       }
       image.src = poster
@@ -112,22 +124,61 @@ export function premiumBadge(ch: Channel): HTMLElement {
 
 /** Repaint visible badges when the Free TV playlist finishes loading. */
 export function refreshPremiumBadges(root: ParentNode): void {
-  root.querySelectorAll<HTMLElement>('.premium-access').forEach((badge) => premiumBadges.get(badge)?.paint())
+  root.querySelectorAll<HTMLElement>('.premium-access, .channel-status').forEach((badge) => premiumBadges.get(badge)?.paint())
+}
+
+/** One quiet metadata line. Plan membership is shown only after confirmation. */
+export function channelStatus(ch: Channel, live = true): HTMLElement {
+  const plan = h('span', { class: 'channel-plan', hidden: true }, icon('check', 12), 'On plan')
+  const status = h('span', { class: 'channel-status' },
+    live ? h('span', { class: 'channel-live' }, h('i', { 'aria-hidden': 'true' }), 'Live') : null,
+    h('span', { class: 'channel-source' }, ch.url ? 'Free TV' : 'Jio TV'), plan)
+  if (!ch.url && ch.premium) {
+    const paint = () => { plan.hidden = PremiumAccess.cached(ch.id) !== 'entitled' }
+    premiumBadges.set(status, { channel: ch, paint })
+    if (pendingPremiumBadges.size > 100) for (const stale of pendingPremiumBadges) {
+      if (!stale.isConnected) { premiumObserver.unobserve(stale); pendingPremiumBadges.delete(stale) }
+    }
+    pendingPremiumBadges.add(status)
+    premiumObserver.observe(status)
+    paint()
+  }
+  return status
 }
 
 export function progressBar(frac: number): HTMLElement { const b = h('div', { class: 'bar' }, h('i')); (b.firstChild as HTMLElement).style.width = Math.max(0, Math.min(1, frac)) * 100 + '%'; return b }
 
-/** A channel card for strips and grids. [onHold] toggles the favourite. */
-export function card(ch: Channel, sub: string, onOpen: () => void, onHold: () => void, tall = false): HTMLElement {
-  const star = h('span', { class: 'star' }, icon('star', 26))
-  const upd = () => { star.style.display = Catalog.isFav(ch.id) ? '' : 'none' }
-  upd()
-  const artLogo = logoBox(ch, 124); artLogo.classList.add('card-art-logo')
-  const el = h('div', { class: 'card' + (tall ? ' tall' : ''), f: true, style: { background: artBg(ch.id) }, onclick: onOpen, onvhold: () => { onHold(); upd() } },
-    h('div', { class: 'shade' }), artLogo, h('div', { class: 'card-badges' }, liveBadge(), sourceBadge(ch), ch.premium && !ch.url ? premiumBadge(ch) : null), star,
-    h('div', { class: 'foot' }, logoBox(ch, 48), h('div', { class: 't' }, h('div', { class: 'a1' }, Catalog.label(ch)), h('div', { class: 'a2' }, sub))))
+/** Shared channel card for Home, Search and channel browsers. */
+export function channelCard(ch: Channel, sub: string, onOpen: () => void, onHold: () => void, onMenu: () => void): HTMLElement {
+  const logo = logoBox(ch, 108); logo.classList.add('card-art-logo')
+  const artwork = h('div', { class: 'home-card-artwork', style: { background: artBg(ch.id) } }, channelAmbient(ch), logo)
+  const eyebrow = h('div', { class: 'home-card-eyebrow' }, /^(undefined|unknown|other)$/i.test(sub) ? 'Channel' : sub)
+  const title = h('div', { class: 'home-card-title' }, Catalog.label(ch))
+  const metadata = [ch.languages?.join(', '), ch.hd ? 'HD' : ''].filter(Boolean).join(' · ')
+  const description = h('div', { class: 'home-card-description' }, metadata)
+  const timing = h('span', { class: 'home-card-timing' }, icon('play', 12), h('span', null, 'Watch live'))
+  const more = h('button', { class: 'home-card-more', type: 'button', 'aria-label': 'More options for ' + Catalog.label(ch), title: 'More options', f: true,
+    onclick: (event: MouseEvent) => { event.stopPropagation(); onMenu() },
+    onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() },
+    onkeyup: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } }, '•••')
+  const el = h('div', { class: 'card home-programme-card channel-card', role: 'group', 'aria-label': Catalog.label(ch), 'data-channel-id': ch.id, f: true,
+    style: { background: artBg(ch.id) }, onclick: onOpen, onvhold: onHold }, artwork, channelStatus(ch),
+    h('div', { class: 'home-card-details' },
+      eyebrow, title, description,
+      h('div', { class: 'home-card-footer' }, timing, more)))
+  const update = (programmes: Program[]) => {
+    const programme = Epg.now(programmes)
+    if (!programme || /^(no data|no programme|no information|unknown)$/i.test(programme.title.trim())) return
+    eyebrow.textContent = Catalog.label(ch)
+    title.textContent = programme.title
+    description.textContent = programme.desc && !/^https?:\/\//i.test(programme.desc) ? programme.desc : metadata
+    timing.lastChild!.textContent = Math.max(1, Math.ceil((programme.end - Date.now()) / 60000)) + ' min left'
+  }
+  update(Epg.cached(ch.id) || [])
+  programmeCards.set(el, update)
   observePoster(el, ch)
-  enableCardPreview(el, ch)
+  enableCardPreview(el, ch, artwork)
+  el.addEventListener('contextmenu', event => { event.preventDefault(); onMenu() })
   return el
 }
 

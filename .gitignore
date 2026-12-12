@@ -3,6 +3,7 @@ dist/
 /renderer/
 release/
 release-go-tv/
+release-go-tv-fresh/
 build/jiotv_go/
 build/ipinfo-token
 build/vistaar-icon.png

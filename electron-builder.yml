@@ -12,14 +12,19 @@ files:
   - renderer/free-pip.js
   - renderer/theme.css
   - renderer/desktop.css
+  - renderer/v2.css
+  - renderer/v2-kit.css
   - renderer/go-tv-icon.svg
   - renderer/earth.png
   - renderer/UPSTREAM-LICENSE.txt
+  - renderer/LIQUID-GLASS-LICENSE.txt
   - renderer/GO-TV-LICENSE.txt
   - renderer/FLAG-ICONS-LICENSE.txt
   - renderer/HLSJS-LICENSE.txt
   - renderer/THIRD-PARTY-NOTICES.md
   - renderer/flags/**
+  - renderer/category-posters/**
+  - renderer/onboarding-channels/**
   - package.json
 extraResources:
   - from: build/jiotv_go

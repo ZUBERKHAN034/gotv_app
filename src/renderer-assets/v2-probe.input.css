@@ -1,0 +1,7 @@
+@import "tailwindcss/theme.css";
+@import "tailwindcss/utilities.css";
+@source "../renderer/v2/compatibility.tsx";
+@source "../renderer/components/liquid-glass";
+@source "../renderer/ui/glass.tsx";
+
+#v2-probe { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", sans-serif; }

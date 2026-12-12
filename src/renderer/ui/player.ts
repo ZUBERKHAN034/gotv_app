@@ -1,3 +1,4 @@
+import { glassNotifications, glassPlayerMenu, glassAction, glassPiPAction, glassPlaybackBar, glassVolume } from './glass'
 import { Catalog, Epg } from '../catalog'
 import { clear, h, icon } from '../dom'
 import { focused, focusFirst, setFocus } from '../nav/focus'
@@ -29,7 +30,7 @@ export function playerScreen(p: Params): Screen {
   const ready = new Map<string, Resolved>()
   let gen = 0, retries = 0, lastId = '', program: Program | null = null, upcoming: Program | null = null
   let hideTimer = 0, tickTimer = 0, aspect = 0, embeddedPlayer = false
-  let jioFailureTimer = 0, fallbackToastTimer = 0, jioPlaying = false
+  let jioFailureTimer = 0, jioPlaying = false
   let frameLoadHandler: (() => void) | null = null
   let freeFailureTimer = 0, activeFreeBackup = false, pendingFallbackNotice = ''
   let freeBackupStarting = false
@@ -38,7 +39,7 @@ export function playerScreen(p: Params): Screen {
   let aspectFullscreen = false
   let fullscreenGeneration = 0
   let fullscreenUpdate: Promise<unknown> = Promise.resolve()
-  let panelOpen = false, errorShown = false
+  let panelOpen = false, errorShown = false, subscriptionRequired = false
   let volume = 1, muted = false, paused = false
   let suppressPointerRevealUntil = 0
   let pipActive = false, pipLeaving = false, pipBusy = false, pipStopping = false
@@ -102,35 +103,50 @@ export function playerScreen(p: Params): Screen {
   const ptitle = h('div', { class: 'ptitle' }), pmeta = h('span'), tStart = h('span'), tEnd = h('span')
   const bar = progressBar(0)
   const timeRow = h('div', { class: 'ptime' }, tStart, bar, tEnd)
-  const ctl = (ic: string, label: string | null, click: () => void) => h('div', { class: 'btn' + (label ? '' : ' round'), f: true, onclick: click }, icon(ic, 24), label)
-  const favB = ctl('starO', 'Favourite', () => { Catalog.toggleFav(channels[index].id); labels(); bump() })
-  const playB = ctl('pause', 'Pause', () => { void togglePlayback() })
-  const qualB = ctl('quality', 'Quality', () => openQuality())
-  const audB = ctl('audio', 'Audio', () => openAudio())
-  const aspB = ctl('aspect', 'Fit', () => toggleAspect())
-  const pipB = ctl('pip', 'PiP', () => { void togglePiP() })
-  const guideB = ctl('guide', 'Guide', () => { const c = channels[index]; App.go('guide', { id: c.id, from: { name: 'player', params: p } }) })
-  const muteB = ctl('audio', null, () => { void toggleMute() })
-  const volumeRange = h('input', { type: 'range', min: '0', max: '100', value: '100', step: '1', f: true, 'aria-label': 'Volume' }) as HTMLInputElement
-  const volumeControl = h('div', { class: 'player-volume' }, muteB, volumeRange)
-  const controls = h('div', { class: 'ctl player-actions' }, playB, guideB, favB, qualB, audB, aspB, volumeControl, pipB)
+  const ctl = (ic: string, label: string | null, click: () => void) => glassAction(label || '', click, { icon: ic, liveVideo: true, iconOnly: true, className: 'btn player-toolbar-icon' })
+  const favControl = ctl('starO', 'Favourite', () => { Catalog.toggleFav(channels[index].id); labels(); bump() })
+  const playControl = ctl('pause', 'Pause', () => { void togglePlayback() })
+  const qualControl = glassPlayerMenu('Quality', 'quality', () => { void openQuality() }, () => closePanel())
+  const audControl = glassPlayerMenu('Audio', 'audioTracks', () => { void openAudio() }, () => closePanel())
+  const aspControl = ctl('aspect', 'Fit', () => toggleAspect())
+  const pipControl = ctl('pip', 'PiP', () => { void togglePiP() })
+  const guideControl = ctl('guide', 'Guide', () => { const c = channels[index]; App.go('guide', { id: c.id, from: { name: 'player', params: p } }) })
+  const muteControl = glassAction('', () => { void toggleMute() }, { icon: 'audio', quiet: true, className: 'v2-native-action btn round' })
+  const favB = favControl.button, playB = playControl.button, qualB = qualControl.button, audB = audControl.button
+  const aspB = aspControl.button, pipB = pipControl.button, guideB = guideControl.button, muteB = muteControl.button
+  const volumeSlider = glassVolume(value => changeVolume(value))
+  const volumeRange = volumeSlider.thumb
+  const volumeControl = h('div', { class: 'player-volume' }, muteControl.el, volumeSlider.el)
+  const controls = glassPlaybackBar([
+    h('div', { class: 'ctl player-toolbar-actions' }, volumeControl,
+      h('div', { class: 'player-transport' }, playControl.el),
+      h('div', { class: 'player-tools' }, guideControl.el, favControl.el, qualControl.el, audControl.el, aspControl.el, pipControl.el)), timeRow])
   const hud = h('div', { class: 'hud hide' },
     h('div', { class: 'grad' }),
-    h('button', { class: 'btn small close player-back', type: 'button', f: true, onclick: () => leave() }, icon('left', 22), 'Back'),
+    glassAction('Back', () => leave(), { icon: 'left', liveVideo: true, className: 'btn small close player-back' }).el,
     h('div', { class: 'info' },
       h('div', { class: 'ch' }, logoSlot, h('div', null, chName, chNum), star),
-      ptitle, h('div', { class: 'pmeta' }, liveBadge(), pmeta), timeRow,
+      ptitle, h('div', { class: 'pmeta' }, liveBadge(), pmeta),
       h('div', { class: 'tip' }, 'Move the pointer for controls   ·   ▲ ▼ change channel   ·   Back to leave')),
     controls)
 
   // ---- panel + error
-  const panelTitle = h('h3'), panelList = h('div')
-  const panel = h('div', { class: 'panel hide' }, panelTitle, panelList)
+  let optionMenu: 'Quality' | 'Audio' = 'Quality'
   const errTitle = h('h2'), errMsg = h('p')
   const retryB = h('div', { class: 'btn', f: true, onclick: () => { hideError(); retries = 0; attemptedFreeBackups.clear(); tune(index) } }, 'Try again')
   const errCard = h('div', { class: 'errcard hide' }, h('div', { class: 'wi' }, icon('warning', 56)), errTitle, errMsg,
-    h('div', { class: 'bs' }, retryB, h('div', { class: 'btn', f: true, onclick: () => leave() }, 'Back')))
-  const fallbackToast = h('div', { class: 'fallback-toast', role: 'status', 'aria-live': 'polite' })
+    h('div', { class: 'bs' }, retryB, glassAction('Back', () => leave(), { icon: 'left' }).el))
+  const notifications = glassNotifications()
+  const browseChannels = glassAction('Browse other channels', () => {
+    if (p.from) leave()
+    else App.go(p.list === 'favs' ? 'favs' : p.list === 'hd' ? 'hd' : p.list === 'free' || channels[index].url ? 'freetv' : 'jiotv')
+  }, { primary: true })
+  const subscriptionNotice = h('section', { class: 'player-subscription hide', role: 'status', 'aria-labelledby': 'subscription-title' },
+    h('div', { class: 'player-subscription-symbol', 'aria-hidden': 'true' }, icon('lock', 36)),
+    h('h2', { id: 'subscription-title' }, 'Subscription required'),
+    h('p', null, 'This channel isn’t included in your Jio plan.'),
+    browseChannels.el)
+  hud.appendChild(subscriptionNotice)
   const loading = h('div', { style: { position: 'absolute', right: '96px', top: '70px', fontSize: '22px', color: 'var(--text2)' } })
   const pipCover = h('div', { class: 'pip-active-screen hide' },
     h('div', { class: 'pip-active-card' },
@@ -138,24 +154,21 @@ export function playerScreen(p: Params): Screen {
       h('h2', null, 'Playing in Picture in Picture'),
       h('div', { class: 'btn', f: true, onclick: () => { void exitPiP() } }, 'Exit')))
 
-  const miniSvg = (body: string) => {
-    const glyph = h('span', { class: 'pip-glyph' })
-    glyph.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`
-    return glyph
-  }
   const miniPlayIcon = '<path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"/>'
   const miniPauseIcon = '<path d="M8 5v14M16 5v14" stroke-width="4"/>'
-  const miniPlayButton = h('button', { class: 'pip-toggle', title: 'Pause', 'aria-label': 'Pause', onclick: () => { void togglePlayback() } }, miniSvg(miniPauseIcon))
+  const miniPlayControl = glassPiPAction('pip-toggle', 'Pause', miniPauseIcon, () => { void togglePlayback() })
   const miniControls = h('div', { class: 'single-view-pip-controls' },
-    h('button', { class: 'pip-close', title: 'Close PiP and stop playback', 'aria-label': 'Close PiP and stop playback', onclick: () => { void window.goTvDesktop.closePlayerView() } }, miniSvg('<path d="M4 4l16 16M20 4L4 20"/>')),
-    miniPlayButton,
-    h('button', { class: 'pip-return', title: 'Go to channel', 'aria-label': 'Go to channel', onclick: () => { void exitPiP() } }, miniSvg('<rect x="9" y="9" width="12" height="12" rx="2" fill="currentColor" stroke="none"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/><path d="M7 7l4 4M7 11V7h4"/>')))
+    glassPiPAction('pip-close', 'Close PiP and stop playback', '<path d="M4 4l16 16M20 4L4 20"/>', () => { void window.goTvDesktop.closePlayerView() }).el,
+    miniPlayControl.el,
+    glassPiPAction('pip-return', 'Go to channel', '<rect x="9" y="9" width="12" height="12" rx="2" fill="currentColor" stroke="none"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/><path d="M7 7l4 4M7 11V7h4"/>', () => { void exitPiP() }).el)
   const miniDragRegion = h('div', { class: 'single-view-pip-drag', 'aria-hidden': 'true' })
   let miniHovered = false
   function revealMiniControls() {
     if (!movablePlayerView || !pipActive) return
+    miniHovered = true
     miniControls.classList.add('visible')
   }
+  function onMiniPointerLeave() { miniHovered = false; hideMiniControls() }
   function hideMiniControls() {
     if (!miniControls.querySelector(':focus-visible')) miniControls.classList.remove('visible')
   }
@@ -168,6 +181,7 @@ export function playerScreen(p: Params): Screen {
     if (miniHovered) revealMiniControls()
     else hideMiniControls()
   }, 0)
+  window.addEventListener('pointerleave', onMiniPointerLeave)
   window.addEventListener('pointerenter', revealMiniControls)
   window.addEventListener('pointermove', revealMiniControls)
   window.addEventListener('pointerdown', revealMiniControls)
@@ -175,7 +189,7 @@ export function playerScreen(p: Params): Screen {
   miniControls.addEventListener('focusin', revealMiniControls)
   miniControls.addEventListener('focusout', onMiniFocusOut)
 
-  const el = h('div', { class: 'screen player' }, video, jioFrame, hud, loading, panel, errCard, fallbackToast, pipCover, miniDragRegion, miniControls)
+  const el = h('div', { class: 'screen player' }, video, jioFrame, hud, loading, errCard, notifications.el, pipCover, miniDragRegion, miniControls)
 
   function updatePiPButton() {
     if (movablePlayerView) {
@@ -183,11 +197,12 @@ export function playerScreen(p: Params): Screen {
       if (pipActive && miniHovered) revealMiniControls()
       else miniControls.classList.remove('visible')
     }
-    pipB.lastChild!.textContent = pipActive ? 'Exit' : 'PiP'
+    pipControl.setLabel(pipActive ? 'Exit' : 'PiP')
     pipCover.classList.toggle('hide', !pipActive || movablePlayerView)
     pipB.setAttribute('aria-label', pipActive ? 'Exit Picture in Picture' : 'Enter Picture in Picture')
-    pipB.setAttribute('aria-disabled', pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)) ? 'true' : 'false')
-    pipB.classList.toggle('disabled', pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)))
+    pipControl.setDisabled(subscriptionRequired)
+    pipB.setAttribute('aria-disabled', subscriptionRequired || pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)) ? 'true' : 'false')
+    pipB.classList.toggle('disabled', subscriptionRequired || pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)))
   }
 
   const currentPiPSource = () => embeddedPlayer ? 'jio' as const : 'free' as const
@@ -261,6 +276,7 @@ export function playerScreen(p: Params): Screen {
   }
 
   async function enterPiP(automatic = false): Promise<boolean> {
+    if (errorShown || disposed) return false
     if (pipActive) return true
     if (pipBusy) { await pipFlight.catch(() => false); return pipActive }
     if (embeddedPlayer ? !jioPlaying : video.readyState < 2) {
@@ -301,6 +317,7 @@ export function playerScreen(p: Params): Screen {
   document.addEventListener('visibilitychange', onVisibilityChange)
 
   function toggleAspect() {
+    if (errorShown || disposed) return
     aspect = aspect === 0 ? 1 : 0
     applyAspect()
     labels()
@@ -322,19 +339,18 @@ export function playerScreen(p: Params): Screen {
   }
 
   function updateSoundControls() {
-    miniPlayButton.replaceChildren(miniSvg(paused ? miniPlayIcon : miniPauseIcon))
-    miniPlayButton.title = paused ? 'Play' : 'Pause'
-    miniPlayButton.setAttribute('aria-label', miniPlayButton.title)
-    volumeRange.value = String(Math.round(volume * 100))
+    miniPlayControl.setState(paused ? 'Play' : 'Pause', paused ? miniPlayIcon : miniPauseIcon)
+    volumeSlider.setValue(Math.round(volume * 100))
     muteB.setAttribute('aria-label', muted ? 'Unmute' : 'Mute')
-    muteB.replaceChild(icon(muted ? 'mute' : 'audio', 24), muteB.firstChild!)
-    playB.lastChild!.textContent = paused ? 'Play' : 'Pause'
-    playB.replaceChild(icon(paused ? 'play' : 'pause', 24), playB.firstChild!)
+    muteControl.setIcon(muted ? 'mute' : 'audio')
+    playControl.setLabel(paused ? 'Play' : 'Pause')
+    playControl.setIcon(paused ? 'play' : 'pause')
     updateNativeMediaSession()
   }
 
   function applyJioState(state: JioPlayerState) {
-    if (!state.ready) return
+    if (errorShown || disposed || !state.ready) return
+    audControl.setDisabled(state.audios.length === 0)
     volume = state.volume
     muted = state.muted
     paused = state.paused
@@ -344,7 +360,7 @@ export function playerScreen(p: Params): Screen {
 
   async function controlJio(action: 'play' | 'pause' | 'volume' | 'mute' | 'quality' | 'audio' | 'aspect', value?: number | boolean | string) {
     const ch = channels[index]
-    if (!embeddedPlayer || ch.url) return
+    if (errorShown || disposed || !embeddedPlayer || ch.url) return
     try {
       const state = await window.goTvDesktop.controlJioPlayer(ch.id, action, value)
       if (channels[index].id === ch.id) applyJioState(state)
@@ -352,6 +368,7 @@ export function playerScreen(p: Params): Screen {
   }
 
   async function togglePlayback() {
+    if (errorShown || disposed) return
     paused = !paused; updateSoundControls(); bump()
     if (embeddedPlayer) await controlJio(paused ? 'pause' : 'play')
     else if (paused) video.pause()
@@ -361,18 +378,20 @@ export function playerScreen(p: Params): Screen {
   video.addEventListener('pause', () => { paused = true; updateSoundControls() })
 
   async function toggleMute() {
+    if (errorShown || disposed) return
     muted = !muted; updateSoundControls(); bump()
     if (embeddedPlayer) await controlJio('mute', muted)
     else video.muted = muted
   }
 
-  volumeRange.addEventListener('input', () => {
-    volume = Number(volumeRange.value) / 100
+  function changeVolume(value: number) {
+    if (errorShown || disposed) return
+    volume = value / 100
     if (volume > 0) muted = false
     updateSoundControls(); bump()
     if (embeddedPlayer) void controlJio('volume', volume)
     else { video.volume = volume; if (volume > 0) video.muted = false }
-  })
+  }
   video.addEventListener('play', () => { if (!embeddedPlayer) { paused = false; updateSoundControls() } })
   video.addEventListener('pause', () => { if (!embeddedPlayer) { paused = true; updateSoundControls() } })
   video.addEventListener('loadeddata', updatePiPButton)
@@ -381,7 +400,6 @@ export function playerScreen(p: Params): Screen {
     if ((event.pointerType === 'mouse' || event.pointerType === 'pen') && Date.now() >= suppressPointerRevealUntil) reveal(false)
   })
   el.addEventListener('pointerdown', (event) => {
-    if (panelOpen && !panel.contains(event.target as Node)) { closePanel(); return }
     if (panelOpen || errorShown) return
     const target = event.target
     if (target instanceof Element && target.closest('.btn, .panel, .errcard, input, select, button')) return
@@ -400,10 +418,12 @@ export function playerScreen(p: Params): Screen {
   updateSoundControls()
 
   function notifyFallback(message: string) {
-    fallbackToast.textContent = message
-    fallbackToast.classList.add('visible')
-    clearTimeout(fallbackToastTimer)
-    fallbackToastTimer = window.setTimeout(() => fallbackToast.classList.remove('visible'), 5_500)
+    if (!disposed) notifications.show(message)
+  }
+  function announceFallback() {
+    if (!pendingFallbackNotice || disposed || errorShown) return
+    notifications.show('Playing Free TV alternative', pendingFallbackNotice)
+    pendingFallbackNotice = ''
   }
 
   function fallbackToFree(ch: Channel, reason = 'Jio stream unavailable'): boolean {
@@ -414,7 +434,7 @@ export function playerScreen(p: Params): Screen {
     channels[index] = free
     lastId = free.id
     activeFreeBackup = false
-    pendingFallbackNotice = `${reason}. Playing the Free TV stream for ${Catalog.label(free)}.`
+    pendingFallbackNotice = `${Catalog.label(free)} · ${reason}.`
     void tune(index)
     return true
   }
@@ -437,7 +457,7 @@ export function playerScreen(p: Params): Screen {
       const resolved = await resolve(backup)
       if (expectedGeneration !== gen || channels[index].id !== ch.id) { freeBackupStarting = false; return false }
       activeFreeBackup = true
-      pendingFallbackNotice = `${ch.name} is unavailable from the primary list. Playing its Free TV backup stream.`
+      pendingFallbackNotice = `${Catalog.label(ch)} · The primary stream is unavailable.`
       loading.textContent = 'Trying the Free TV backup…'
       video.style.display = ''
       engine.load(backup, resolved)
@@ -454,9 +474,32 @@ export function playerScreen(p: Params): Screen {
     }
   }
 
+  let lastTrackCheck = 0, trackCheckPending = false
+  let reportedPlayback = ''
+  function reportPlayback(playing: boolean) {
+    if (!movablePlayerView || disposed || !channels[index]) return
+    playing = playing && !errorShown
+    const id = channels[index].id, key = id + ':' + playing
+    if (key === reportedPlayback) return
+    reportedPlayback = key
+    void window.goTvDesktop.reportPlaybackStatus(id, playing).catch(() => { reportedPlayback = '' })
+  }
+  for (const event of ['playing', 'pause', 'waiting', 'ended', 'error', 'emptied']) {
+    video.addEventListener(event, () => {
+      if (!embeddedPlayer) reportPlayback(event === 'playing' && !video.paused && !video.ended && !video.error)
+    })
+  }
   const removePlayerMetricsListener = window.goTvDesktop.onPlayerMetrics((metrics) => {
     const ch = channels[index]
-    if (!ch || ch.url || !embeddedPlayer || metrics.channelId !== ch.id) return
+    if (disposed || errorShown || !ch || ch.url || !embeddedPlayer || metrics.channelId !== ch.id) return
+    reportPlayback(metrics.state === 'playing')
+    if (!trackCheckPending && Date.now() - lastTrackCheck > 3000) {
+      lastTrackCheck = Date.now(); trackCheckPending = true
+      const expected = gen
+      void window.goTvDesktop.getJioPlayerState(ch.id).then(state => {
+        if (!disposed && !errorShown && gen === expected && state.ready) audControl.setDisabled(state.audios.length === 0)
+      }).catch(() => {}).finally(() => { trackCheckPending = false })
+    }
     if (!volumeRange.matches(':active')) { volume = metrics.volume; muted = metrics.muted; updateSoundControls() }
     if (metrics.state === 'playing') {
       const wasPlaying = jioPlaying
@@ -466,7 +509,7 @@ export function playerScreen(p: Params): Screen {
       paused = false; updateSoundControls()
       if (!wasPlaying) updateNativeMediaSession(true)
       clearTimeout(jioFailureTimer)
-      if (pendingFallbackNotice) { notifyFallback(pendingFallbackNotice); pendingFallbackNotice = '' }
+      announceFallback()
     } else if (metrics.state === 'paused') {
       paused = true; updateSoundControls()
     } else if (metrics.state === 'error') {
@@ -476,14 +519,16 @@ export function playerScreen(p: Params): Screen {
   })
 
   engine.onFirstFrame = () => {
-    paused = false; updateSoundControls()
+    if (disposed || errorShown) return
+    paused = false; updateSoundControls(); labels()
     updatePiPButton()
     loading.textContent = ''; video.style.opacity = '1'; Catalog.clearBad(channels[index].id); retries = 0; freeBackupStarting = false
     clearTimeout(freeFailureTimer)
-    if (pendingFallbackNotice) { notifyFallback(pendingFallbackNotice); pendingFallbackNotice = '' }
+    announceFallback()
   }
   engine.onTracks = () => labels()
   engine.onError = (msg) => {
+    if (disposed || errorShown) return
     clearTimeout(freeFailureTimer)
     if (activeFreeBackup) {
       activeFreeBackup = false; freeBackupStarting = false
@@ -509,7 +554,7 @@ export function playerScreen(p: Params): Screen {
     if (!sticky) hideTimer = window.setTimeout(hideHud, HUD_IDLE_MS)
   }
   function hideHud() {
-    if (!errorShown) {
+    if (!errorShown && !panelOpen) {
       hud.classList.add('hide')
       if (focused() && hud.contains(focused())) setFocus(null)
     }
@@ -524,12 +569,12 @@ export function playerScreen(p: Params): Screen {
   function labels() {
     const ch = channels[index]
     const fav = Catalog.isFav(ch.id)
-    favB.lastChild!.textContent = fav ? 'Favourited' : 'Favourite'
-    favB.firstChild!.parentNode!.replaceChild(icon(fav ? 'star' : 'starO', 24), favB.firstChild!)
+    favControl.setLabel(fav ? 'Favourited' : 'Favourite')
+    favControl.setIcon(fav ? 'star' : 'starO')
     star.style.display = fav ? '' : 'none'
-    qualB.lastChild!.textContent = 'Quality'
-    audB.lastChild!.textContent = 'Audio'
-    aspB.lastChild!.textContent = ASPECTS[aspect][1]
+    if (subscriptionRequired) audControl.setDisabled(true)
+    else if (!embeddedPlayer) audControl.setDisabled(engine.audios().length === 0)
+    aspControl.setLabel(ASPECTS[aspect][1])
     ;(guideB as HTMLElement).style.display = ''
   }
   function showLoading() {
@@ -552,30 +597,30 @@ export function playerScreen(p: Params): Screen {
     ptitle.textContent = program ? program.title : Catalog.label(ch)
     setMeta([langName(ch.lang), ch.hd ? 'HD' : '', program ? 'Until ' + fmtTime(program.end) : '', upcoming ? 'Next: ' + upcoming.title : ''].filter(Boolean).join('  ·  '))
     tStart.textContent = program ? fmtTime(program.start) : ''; tEnd.textContent = program ? fmtTime(program.end) : ''
-    timeRow.style.visibility = program ? '' : 'hidden'; progress(); labels(); reveal(false)
+    timeRow.style.display = program ? '' : 'none'; progress(); labels(); reveal(false)
     if (focusControls) setFocus(playB)
   }
 
   // ---- panel (quality / audio)
   function openPanel(title: string, items: Array<{ label: string; sub: string; checked: boolean }>, pick: (i: number) => void) {
-    panelTitle.textContent = title; clear(panelList)
-    items.forEach((it, i) => panelList.appendChild(h('div', { class: 'popt', f: true, onclick: () => pick(i) }, h('div', { class: 'l' }, h('div', { class: 'a1 p' }, it.label), it.sub ? h('div', { class: 'a2 s' }, it.sub) : null), it.checked ? icon('check', 26) : null)))
-    clearTimeout(hideTimer); panelOpen = true; el.classList.add('panel-open'); panel.classList.remove('hide')
-    hideTimer = window.setTimeout(hideHud, HUD_IDLE_MS)
-    const sel = Math.max(0, items.findIndex((x) => x.checked))
-    setFocus(panelList.children[sel] as HTMLElement)
+    optionMenu = title === 'Audio' ? 'Audio' : 'Quality'
+    clearTimeout(hideTimer); panelOpen = true; el.classList.add('panel-open')
+    reveal(true)
+    ;(title === 'Audio' ? audControl : qualControl).show(items, pick)
   }
   function closePanel() {
-    const returnTo = panelTitle.textContent === 'Audio' ? audB : qualB
-    panelOpen = false; panel.classList.add('hide'); el.classList.remove('panel-open')
-    reveal(false); setFocus(returnTo)
+    const returnTo = optionMenu === 'Audio' ? audB : qualB
+    qualControl.close(); audControl.close()
+    panelOpen = false; el.classList.remove('panel-open')
+    if (!disposed) { reveal(false); setFocus(returnTo) }
   }
   async function openQuality() {
+    if (errorShown || disposed) return
     if (embeddedPlayer) {
       const id = channels[index].id
       try {
         const state = await window.goTvDesktop.getJioPlayerState(id)
-        if (channels[index].id !== id) return
+        if (disposed || errorShown || channels[index].id !== id) return
         applyJioState(state)
         if (!state.qualities.length) { setMeta('No quality options on this channel'); reveal(false); return }
         const qualities = state.qualities.slice().sort((a, b) => b.index - a.index)
@@ -591,11 +636,12 @@ export function playerScreen(p: Params): Screen {
     openPanel('Quality', items, (i) => { engine.setLevel(i === 0 ? -1 : lv[i - 1].index); closePanel(); labels() })
   }
   async function openAudio() {
+    if (errorShown || disposed) return
     if (embeddedPlayer) {
       const id = channels[index].id
       try {
         const state = await window.goTvDesktop.getJioPlayerState(id)
-        if (channels[index].id !== id) return
+        if (disposed || errorShown || channels[index].id !== id) return
         applyJioState(state)
         if (!state.audios.length) { setMeta('No alternative audio tracks on this channel'); reveal(false); return }
         openPanel('Audio', state.audios.map((audio) => ({ ...audioTrackDisplay(channels[index], audio.label, audio.language), checked: audio.selected })), (i) => {
@@ -613,24 +659,56 @@ export function playerScreen(p: Params): Screen {
     openPanel('Audio', au.map((a) => ({ label: a.name, sub: '', checked: a.selected })), (i) => { const a = au[i]; if (a.key) Store.setAudioPref(channels[index].id, a.key); engine.setAudio(a.index); closePanel() })
   }
 
-  function showError(t: string, m: string) {
-    pendingFallbackNotice = ''
-    engine.stop()
-    jioFrame.src = 'about:blank'
-    jioFrame.classList.add('hide')
-    errorShown = true; errTitle.textContent = t; errMsg.textContent = m; errCard.classList.remove('hide'); clearTimeout(hideTimer); hud.classList.add('hide'); panel.classList.add('hide'); panelOpen = false; el.classList.remove('panel-open')
+  function setSubscriptionRequired(required: boolean) {
+    subscriptionRequired = required
+    el.classList.toggle('subscription-required', required)
+    subscriptionNotice.classList.toggle('hide', !required)
+    for (const control of [playControl, muteControl, qualControl, aspControl, pipControl]) control.setDisabled(required)
+    volumeSlider.setDisabled(required)
+    audControl.setDisabled(true)
+  }
+  function stopForNotice() {
+    errorShown = true
+    reportPlayback(false)
+    qualControl.close(); audControl.close(); audControl.setDisabled(true)
+    notifications.dismiss(); pendingFallbackNotice = ''
+    clearTimeout(jioFailureTimer); clearTimeout(freeFailureTimer); clearTimeout(hideTimer)
+    engine.stop(); jioPlaying = false; paused = true
+    jioFrame.src = 'about:blank'; jioFrame.classList.add('hide')
+    loading.textContent = ''
+    panelOpen = false; el.classList.remove('panel-open')
+    updateSoundControls()
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none'
+  }
+  function showSubscriptionRequired() {
+    stopForNotice()
+    setSubscriptionRequired(true)
+    errCard.classList.add('hide')
+    reveal(true)
+    setFocus(browseChannels.button)
+  }
+  function showError(t: string, m: string) {
+    stopForNotice()
+    errTitle.textContent = t; errMsg.textContent = m; errCard.classList.remove('hide'); hud.classList.add('hide')
     setFocus(retryB)
   }
-  function hideError() { if (errorShown && focused() && errCard.contains(focused())) setFocus(null); errorShown = false; errCard.classList.add('hide') }
+  function hideError() {
+    if (errorShown && focused() && el.contains(focused())) setFocus(null)
+    errorShown = false; errCard.classList.add('hide')
+    setSubscriptionRequired(false)
+  }
 
   // ---- playback
   async function tune(i: number) {
+    notifications.dismiss()
+    qualControl.close(); audControl.close(); panelOpen = false; el.classList.remove('panel-open')
+    audControl.setDisabled(true)
     const tuningGeneration = ++gen
     await exitPiP()
     if (tuningGeneration !== gen || disposed) return
     if (frameLoadHandler) { jioFrame.removeEventListener('load', frameLoadHandler); frameLoadHandler = null }
     index = (i + channels.length) % channels.length
+    reportPlayback(false)
     const ch = channels[index]; const g = gen
     clearTimeout(jioFailureTimer); jioPlaying = false
     clearTimeout(freeFailureTimer)
@@ -643,7 +721,7 @@ export function playerScreen(p: Params): Screen {
         if (g !== gen) return
         if (entitlement === 'not-entitled') {
           if (!fallbackToFree(ch, 'Not included in your Jio plan')) {
-            showError('Subscription required', `${ch.name} is not included in your Jio plan, and no matching Free TV stream is available.`)
+            showSubscriptionRequired()
           }
           return
         }
@@ -732,7 +810,7 @@ export function playerScreen(p: Params): Screen {
     mount() { applyAspect() },
     beforeLeave: async (next) => { if (pipStopping) return; if (next === 'player') await exitPiP(); else await enterPiP(true) },
     keepAlive: () => pipActive,
-    unmount() { disposed = true; gen++; if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none' } if (pipActive) void exitPiP(); window.removeEventListener('message', onJioPiPMessage); removePiPClosedListener(); removePiPReturnListener(); removePiPHoverListener(); window.removeEventListener('blur', onWindowBlur); removeWindowBlurListener(); document.removeEventListener('visibilitychange', onVisibilityChange); window.removeEventListener('pointerenter', revealMiniControls); window.removeEventListener('pointermove', revealMiniControls); window.removeEventListener('pointerdown', revealMiniControls); window.removeEventListener('keydown', revealMiniControls); miniControls.removeEventListener('focusin', revealMiniControls); miniControls.removeEventListener('focusout', onMiniFocusOut); if (aspectFullscreen) { aspectFullscreen = false; ++fullscreenGeneration; fullscreenUpdate = fullscreenUpdate.then(() => window.goTvDesktop.setFullscreen(false)).catch(() => {}) } if (frameLoadHandler) jioFrame.removeEventListener('load', frameLoadHandler); engine.stop(); jioFrame.src = 'about:blank'; clearTimeout(hideTimer); clearTimeout(jioFailureTimer); clearTimeout(freeFailureTimer); clearTimeout(fallbackToastTimer); removePlayerMetricsListener(); clearInterval(tickTimer) },
+    unmount() { disposed = true; gen++; if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none' } if (pipActive) void exitPiP(); window.removeEventListener('message', onJioPiPMessage); removePiPClosedListener(); removePiPReturnListener(); removePiPHoverListener(); window.removeEventListener('blur', onWindowBlur); removeWindowBlurListener(); document.removeEventListener('visibilitychange', onVisibilityChange); window.removeEventListener('pointerleave', onMiniPointerLeave); window.removeEventListener('pointerenter', revealMiniControls); window.removeEventListener('pointermove', revealMiniControls); window.removeEventListener('pointerdown', revealMiniControls); window.removeEventListener('keydown', revealMiniControls); miniControls.removeEventListener('focusin', revealMiniControls); miniControls.removeEventListener('focusout', onMiniFocusOut); if (aspectFullscreen) { aspectFullscreen = false; ++fullscreenGeneration; fullscreenUpdate = fullscreenUpdate.then(() => window.goTvDesktop.setFullscreen(false)).catch(() => {}) } if (frameLoadHandler) jioFrame.removeEventListener('load', frameLoadHandler); engine.stop(); jioFrame.src = 'about:blank'; clear(hud); clearTimeout(hideTimer); clearTimeout(jioFailureTimer); clearTimeout(freeFailureTimer); notifications.dispose(); removePlayerMetricsListener(); clearInterval(tickTimer) },
     onBack() {
       if (panelOpen) { closePanel(); return true }
       if (errorShown) { leave(); return true }
@@ -749,8 +827,7 @@ export function playerScreen(p: Params): Screen {
       }
       if (panelOpen) return false // let the sheet handle focus
       if (focused() === volumeRange && a.type === 'dir' && (a.dir === 'left' || a.dir === 'right')) {
-        volumeRange.value = String(Math.max(0, Math.min(100, Number(volumeRange.value) + (a.dir === 'right' ? 5 : -5))))
-        volumeRange.dispatchEvent(new Event('input'))
+        changeVolume(Math.max(0, Math.min(100, volume * 100 + (a.dir === 'right' ? 5 : -5))))
         return true
       }
       bump()

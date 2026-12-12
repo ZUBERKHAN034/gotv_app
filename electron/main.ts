@@ -1,6 +1,7 @@
 import { app, BrowserWindow, components, dialog, ipcMain, Menu, screen, session, webFrameMain, WebContentsView, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +15,15 @@ const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
 const JIO_CHANNEL_LOGO_ORIGIN = 'https://jiotv.catchup.cdn.jio.com/dare_images/images/';
 const APP_ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..', '..');
 const appDataDirectory = app.getPath('appData');
+// Fresh-start packages get an isolated, persistent profile without erasing existing data.
+const freshStartId: unknown = app.isPackaged
+  ? JSON.parse(readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8')).goTvFreshStartId
+  : undefined;
+const profileName = typeof freshStartId === 'string' && /^[a-z0-9-]{1,80}$/.test(freshStartId)
+  ? `dev.gotv.desktop.fresh-${freshStartId}` : 'dev.gotv.desktop';
 const userDataDirectory = process.env.GO_TV_PROFILE_DIR
   ? path.resolve(process.env.GO_TV_PROFILE_DIR)
-  : path.join(appDataDirectory, 'dev.gotv.desktop');
+  : path.join(appDataDirectory, profileName);
 app.setPath('userData', userDataDirectory);
 const freeEpg = new FreeEpgService(path.join(app.getPath('userData'), 'free-guide'));
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -216,7 +223,9 @@ function sizePlayerView(): void {
   playerView.setBounds({ x: 0, y: 0, width, height });
 }
 
+let playbackStatus: { channelId: string; playing: boolean } | null = null;
 function closePlayerView(): void {
+  playbackStatus = null;
   const view = playerView;
   if (!view) return;
   playerView = null;
@@ -554,19 +563,26 @@ function playerControlScript(action?: JioPlayerAction, value?: number | boolean 
         }
       }
     }
-    const qualities = hls ? hls.levels.map((level, index) => ({
-      index, label: level.height ? level.height + 'p' : ((level.bitrate || 0) / 1e6).toFixed(1) + ' Mbps',
-      bitrate: level.bitrate || 0, selected: !hls.autoLevelEnabled && hls.currentLevel === index
-    })) : shaka ? Array.from(shaka.getVariantTracks().reduce((map, track) => {
+    const qualities = hls ? Array.from(hls.levels.reduce((map, level, index) => {
+      const key = level.height || ('bitrate:' + (level.bitrate || 0));
+      const option = { index, label: level.height ? level.height + 'p' : ((level.bitrate || 0) / 1e6).toFixed(1) + ' Mbps',
+        bitrate: level.bitrate || 0, selected: !hls.autoLevelEnabled && hls.currentLevel === index };
+      const previous = map.get(key);
+      if (!previous || option.selected || (!previous.selected && option.bitrate > previous.bitrate)) map.set(key, option);
+      return map;
+    }, new Map()).values()) : shaka ? Array.from(shaka.getVariantTracks().reduce((map, track) => {
       if (track.height && (!map.has(track.height) || track.active)) map.set(track.height, {
         index: track.height, label: track.height + 'p', bitrate: track.bandwidth || 0,
         selected: !shaka.getConfiguration().abr.enabled && !!track.active
       });
       return map;
     }, new Map()).values()) : [];
-    const audios = hls ? hls.audioTracks.map((track, index) => ({
-      index, label: track.name || track.lang || 'Track ' + (index + 1), language: track.lang || '', selected: hls.audioTrack === index
-    })) : shaka ? Array.from((shaka.getAudioTracks ? shaka.getAudioTracks() : shaka.getVariantTracks()).reduce((map, track, index) => {
+    const audios = hls ? Array.from(hls.audioTracks.reduce((map, track, index) => {
+      const option = { index, label: track.name || track.lang || 'Track ' + (index + 1), language: track.lang || '', selected: hls.audioTrack === index };
+      const key = [option.language, option.label, track.channels || '', track.characteristics || ''].join(':');
+      if (!map.has(key) || option.selected) map.set(key, option);
+      return map;
+    }, new Map()).values()) : shaka ? Array.from((shaka.getAudioTracks ? shaka.getAudioTracks() : shaka.getVariantTracks()).reduce((map, track, index) => {
       const language = track.audioLanguage || track.language || '';
       const label = track.audioLabel || track.label || language || 'Track ' + (index + 1);
       const key = language + ':' + label;
@@ -847,6 +863,7 @@ function createWindow(): void {
     return;
   }
 
+  const rendererPage = !app.isPackaged && process.argv.includes('--v2-probe') ? 'v2-probe.html' : 'index.html';
   const window = new BrowserWindow({
     title: 'GO TV',
     titleBarStyle: process.platform === 'darwin' ? 'hidden' : 'default',
@@ -887,10 +904,10 @@ function createWindow(): void {
   window.webContents.on('did-frame-finish-load', inspectPlayerFrame);
   window.webContents.on('will-navigate', (event, target) => {
     try {
-      if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', 'index.html')) event.preventDefault();
+      if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', rendererPage)) event.preventDefault();
     } catch { event.preventDefault(); }
   });
-  void window.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'));
+  void window.loadFile(path.join(APP_ROOT, 'renderer', rendererPage));
   window.on('close', (event) => {
     if (quitConfirmed || isQuitting) return;
     event.preventDefault();
@@ -1062,8 +1079,18 @@ ipcMain.handle('player:view-open', async (event, params: unknown) => {
   if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('Invalid player view request');
   await openPlayerView(params);
 });
+ipcMain.handle('player:playback-status', (event, channelId: unknown, playing: unknown) => {
+  if (!playerView || event.sender !== playerView.webContents || event.senderFrame !== playerView.webContents.mainFrame) return;
+  if (typeof channelId !== 'string' || !channelId || channelId.length > 128 || typeof playing !== 'boolean') return;
+  playbackStatus = { channelId, playing };
+});
+ipcMain.handle('player:get-playback-status', event => {
+  if (!trustedMainFrame(event)) throw new Error('Invalid playback status request');
+  return playerView && !playerView.webContents.isDestroyed() ? playbackStatus : null;
+});
 ipcMain.handle('player:view-close', (event) => {
-  if (!playerView || event.sender !== playerView.webContents || event.senderFrame !== playerView.webContents.mainFrame) throw new Error('Invalid player view request');
+  // The sidebar can stop an active PiP stream when changing account mode.
+  if (!trustedMainFrame(event)) throw new Error('Invalid player view request');
   setImmediate(closePlayerView);
 });
 ipcMain.on('player:view-navigation-start', (event) => {
@@ -1396,7 +1423,12 @@ ipcMain.handle('desktop:jio-verify-otp', async (_event, phoneNumber: unknown, ot
   if (!response.ok) return { ok: false, message: 'Could not verify the code. Try again.' };
   const result: unknown = await response.json().catch(() => null);
   const ok = !!result && typeof result === 'object' && (result as Record<string, unknown>).status === 'success';
-  return { ok, message: ok ? '' : 'That code is invalid or expired. Try again.' };
+  // The service's OTP response includes credentials; expose only display details.
+  const data = result && typeof result === 'object' ? result as Record<string, unknown> : {};
+  const profile = data.profile && typeof data.profile === 'object' ? data.profile as Record<string, unknown> : {};
+  const name = typeof profile.name === 'string' ? profile.name.trim().slice(0, 100) : undefined;
+  const photo = typeof profile.photo === 'string' && /^https:\/\//i.test(profile.photo) ? profile.photo : undefined;
+  return { ok, message: ok ? '' : 'That code is invalid or expired. Try again.', ...(ok ? { profile: { phone: phoneNumber, name, photo } } : {}) };
 });
 ipcMain.handle('desktop:jio-logout', async () => {
   const response = await fetch(`${SERVICE_ORIGIN}/logout`, { redirect: 'manual', signal: AbortSignal.timeout(12_000) });

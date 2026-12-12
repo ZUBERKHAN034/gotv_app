@@ -14,6 +14,7 @@ import { playerScreen } from './ui/player'
 import { playlistScreen } from './ui/playlist'
 import { searchScreen } from './ui/search'
 import { settingsScreen } from './ui/settings'
+import { diagnosticsScreen } from './ui/diagnostics'
 
 App.register('login', loginScreen)
 App.register('language', languageScreen)
@@ -27,6 +28,7 @@ App.register('favs', favouritesScreen)
 App.register('rename', renameScreen)
 App.register('search', () => searchScreen())
 App.register('settings', settingsScreen)
+App.register('diagnostics', diagnosticsScreen)
 App.register('playlist', playlistScreen)
 App.register('player', playerScreen)
 App.register('disclaimer', disclaimerScreen)

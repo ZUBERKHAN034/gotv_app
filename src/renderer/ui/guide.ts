@@ -1,12 +1,14 @@
+import { trackPopupPreview } from './preview-popup'
 import { Catalog, Epg } from '../catalog'
-import { clear, h, icon } from '../dom'
+import { clear, h } from '../dom'
 import { focused, setFocus } from '../nav/focus'
 import * as TL from '../timeline'
 import type { Channel, Program } from '../types'
 import { App, makeHeader, type Name, type Screen } from './app'
 import { Engine, resolve } from '../playback'
 import { Store } from '../store'
-import { artBg, fmtTime, liveBadge, logoBox } from './widgets'
+import { artBg, fmtTime, liveBadge, logoBox, channelStatus } from './widgets'
+import { glassAction, glassPrimaryAction } from './glass'
 
 /**
  * Programme guide: a time grid. Channels down the left, a 3-hour window of programmes across, the focused programme described above.
@@ -42,19 +44,20 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
   const when = h('span')
   const title = h('div', { class: 'gtitle' })
   const desc = h('div', { class: 'gdesc' })
-  const watch = h('div', { class: 'btn small', f: true }, icon('play', 22), 'Watch Live')
+  let watchChannel: Channel | null = null
+  const watch = glassPrimaryAction('Watch Live', () => { if (watchChannel) play(watchChannel) })
   const panel = h('div', { class: 'gpanel' }, art, h('div', { class: 'gtx' }, h('div', { class: 'gwhen' }, live, when), title, desc), watch)
 
   // ---- time bar
   const dayLabel = h('span')
-  const prev = h('div', { class: 'gchev', f: true, onclick: () => setDay(day - 1) }, icon('left', 20))
-  const next = h('div', { class: 'gchev', f: true, onclick: () => setDay(day + 1) }, icon('right', 20))
+  const prev = glassAction('Previous day', () => setDay(day - 1), { icon: 'left', iconOnly: true, className: 'round guide-day-prev' })
+  const next = glassAction('Next day', () => setDay(day + 1), { icon: 'right', iconOnly: true, className: 'round guide-day-next' })
   const ticksEl = h('div', { class: 'gticks' })
   const nowPill = h('div', { class: 'gnowp' })
-  const earlier = h('div', { class: 'gb', f: true, onclick: () => shift(-STEP_MS, null) }, icon('left', 20))
-  const nowBtn = h('div', { class: 'gb', f: true, onclick: () => setDay(0, true) }, 'Now')
-  const later = h('div', { class: 'gb', f: true, onclick: () => shift(STEP_MS, null) }, icon('right', 20))
-  const bar = h('div', { class: 'gbar' }, h('div', { class: 'gday' }, prev, dayLabel, next), h('div', { class: 'gtime' }, ticksEl, nowPill, h('div', { class: 'gbtns' }, earlier, nowBtn, later)))
+  const earlier = glassAction('Earlier programmes', () => shift(-STEP_MS, null), { icon: 'left', iconOnly: true, className: 'round guide-earlier' })
+  const nowBtn = glassAction('Now', () => setDay(0, true), { className: 'guide-now' })
+  const later = glassAction('Later programmes', () => shift(STEP_MS, null), { icon: 'right', iconOnly: true, className: 'round guide-later' })
+  const bar = h('div', { class: 'gbar' }, h('div', { class: 'gday' }, prev.el, dayLabel, next.el), h('div', { class: 'gtime' }, ticksEl, nowPill, h('div', { class: 'gbtns' }, earlier.el, nowBtn.el, later.el)))
 
   // ---- grid
   const grid = h('div', { class: 'ggrid' })
@@ -107,7 +110,7 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
     const now = Date.now()
     const t = new Date(TL.dayStart(now, day))
     dayLabel.textContent = day === 0 ? 'Today · ' + dayText(0) : day === 1 ? 'Tomorrow · ' + dayText(1) : dayText(day) + ' ' + months[t.getMonth()]
-    prev.style.opacity = day === 0 ? '.3' : ''; next.style.opacity = day === maxDay ? '.3' : ''
+    prev.setDisabled(day === 0); next.setDisabled(day === maxDay)
     clear(ticksEl)
     const firstTick = TL.floorStep(winStart)
     for (let i = 0; i <= TL.SPAN_MIN / TL.STEP_MIN; i++) {
@@ -122,7 +125,7 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
 
   // ---- selection panel
   function showSel(ch: Channel | null, pr: Program | null) {
-    if (!ch) { title.textContent = ''; when.textContent = ''; desc.textContent = ''; live.style.visibility = 'hidden'; watch.className = 'btn small hide'; stopPreview(); return }
+    if (!ch) { title.textContent = ''; when.textContent = ''; desc.textContent = ''; live.style.visibility = 'hidden'; watchChannel = null; watch.classList.add('hide'); stopPreview(); return }
     preview(ch)
     const now = Date.now()
     const airing = !pr || (now >= pr.start && now < pr.end)
@@ -131,12 +134,13 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
     title.textContent = pr ? pr.title : Catalog.label(ch)
     when.textContent = pr ? Catalog.label(ch) + '  ·  ' + (airing ? 'Now  ·  ' : '') + fmtTime(pr.start) + ' – ' + fmtTime(pr.end) : Catalog.label(ch) + '  ·  ' + Catalog.numberOf(ch)
     desc.textContent = pr && pr.desc ? pr.desc : pr ? '' : 'No schedule is available for this channel right now.'
-    watch.className = 'btn small' + (airing ? '' : ' hide')
-    watch.onclick = () => play(ch)
+    watchChannel = airing ? ch : null
+    watch.classList.toggle('hide', !airing)
   }
   /** Muted live picture of the channel in the art tile; restarts only when the channel changes. */
   function preview(ch: Channel) {
     if (previewId === ch.id) return
+    trackPopupPreview(video, ch.id)
     previewId = ch.id; clearTimeout(dwell); video.classList.remove('on')
     if (engine) engine.stop()
     dwell = window.setTimeout(async () => {
@@ -165,7 +169,7 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
   function makeRow(idx: number, slot: number): Row {
     const ch = channels[idx]
     const tl = h('div', { class: 'gtl' })
-    const cell = h('div', { class: 'gcell' }, logoBox(ch, 52), h('div', { class: 'gci' }, h('div', { class: 'gn mono' }, Catalog.numberOf(ch)), h('div', { class: 'gnm' }, ch.name)))
+    const cell = h('div', { class: 'gcell' }, logoBox(ch, 52), h('div', { class: 'gci' }, h('div', { class: 'gn mono' }, Catalog.numberOf(ch)), h('div', { class: 'gnm' }, ch.name), channelStatus(ch, false)))
     const el = h('div', { class: 'grow', style: { top: slot * ROW_STEP + 'px' } }, cell, tl)
     grid.appendChild(el)
     const row: Row = { idx, ch, el, tl, programs: null, blocks: [], pendingAt: null, day }

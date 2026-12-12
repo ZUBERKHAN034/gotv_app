@@ -35,6 +35,8 @@ const api: GoTvDesktopAPI = {
     return () => ipcRenderer.removeListener('player:view-init', listener);
   },
   restorePlayerWindow: () => ipcRenderer.invoke('player:restore-window'),
+  reportPlaybackStatus: (channelId, playing) => ipcRenderer.invoke('player:playback-status', channelId, playing),
+  getPlaybackStatus: () => ipcRenderer.invoke('player:get-playback-status'),
   checkPremiumEntitlement: (channelId) => ipcRenderer.invoke('provider:premium-entitlement', channelId),
   sendLoginOtp: (phoneNumber) => ipcRenderer.invoke('desktop:jio-send-otp', phoneNumber),
   verifyLoginOtp: (phoneNumber, otp) => ipcRenderer.invoke('desktop:jio-verify-otp', phoneNumber, otp),
@@ -121,7 +123,7 @@ function observePlayer(channelId: string): void {
         };
         ipcRenderer.send('player:metrics', metrics);
       };
-      for (const event of ['playing', 'pause', 'waiting', 'canplay', 'timeupdate', 'volumechange', 'error', 'encrypted']) video.addEventListener(event, report);
+      for (const event of ['playing', 'pause', 'waiting', 'ended', 'canplay', 'timeupdate', 'volumechange', 'error', 'encrypted']) video.addEventListener(event, report);
       report();
     });
   };

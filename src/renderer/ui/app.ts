@@ -1,20 +1,24 @@
-import { beginMove, Order } from './reorder'
+import { onboardingArtwork } from './onboarding-artwork'
+import { LAUNCH_SWEEP } from './launch-transition'
+import { sweepFrom, sweepPage, warmSweep } from '../components/liquid-glass/glass-sweep'
+import { Order } from './reorder'
 import { Catalog } from '../catalog'
 import { Free } from '../free'
-import { clear, h, icon, brandMark } from '../dom'
+import { clear, h, icon } from '../dom'
 import { focusFirst, focused, install, setFocus, setRoot } from '../nav/focus'
 import type { Action } from '../nav/keys'
 import { Platform } from '../platform'
 import { Store } from '../store'
 import { presetOf } from '../playlist-sources'
-import { countryFlag, countryName } from '../countries'
+import { countryName } from '../countries'
 import { GENRES, LANGUAGES } from '../types'
+import { installLiquidSurfaces, glassLaunchStatus, glassNavigation, glassConfirm, glassMenu, glassAction, glassPreferenceDialog, glassAccountFooter } from './glass'
 
 /** Bump when the disclaimer wording changes, to ask everyone again. */
 export const DISCLAIMER_VERSION = 1
-export const DISCLAIMER_TEXT = 'GO TV is a media player only. It does not host, store or provide any content. GO TV is not affiliated with any broadcaster, channel or content provider, including Jio, and does not endorse the use of illegal content sources. Free channels come from public playlists, and Jio channels appear only if you sign in with your own subscription. You are responsible for what you watch.'
+export const DISCLAIMER_TEXT = 'This app is a media player only. It does not host, store or provide any content. It is not affiliated with any broadcaster, channel or content provider, including Jio, and does not endorse the use of illegal content sources. Free channels come from public playlists, and Jio channels appear only if you sign in with your own subscription. You are responsible for what you watch.'
 
-export type Name = 'rename' | 'login' | 'language' | 'country' | 'home' | 'jiotv' | 'freetv' | 'hd' | 'guide' | 'favs' | 'search' | 'settings' | 'playlist' | 'freeguide' | 'player' | 'disclaimer'
+export type Name = 'rename' | 'login' | 'language' | 'country' | 'home' | 'jiotv' | 'freetv' | 'hd' | 'guide' | 'favs' | 'search' | 'settings' | 'diagnostics' | 'playlist' | 'freeguide' | 'player' | 'disclaimer'
 
 export interface Screen {
   el: HTMLElement
@@ -30,6 +34,8 @@ export interface Screen {
 const factories: { [n: string]: (p: any) => Screen } = {}
 let dialogEl: HTMLElement | null = null
 let dialogReturn: HTMLElement | null = null
+let dialogDispose: (() => void) | null = null
+let utility: { host: HTMLElement; screen: Screen; name: Name; params: any; base: { name: Name; params: any }; returnFocus: HTMLElement | null } | null = null
 let leaving = false
 let playerViewNavigationPending = false
 let pendingNavigation: { name: Name; params?: any } | null = null
@@ -41,11 +47,37 @@ function playerHost(): HTMLElement {
   return host
 }
 
+function installSidebarToggle(screen: HTMLElement, sidebar: HTMLElement) {
+  let hidden = Store.str('sidebarHidden') === '1'
+  sidebar.id = 'library-sidebar'
+  const control = glassAction('Hide sidebar', () => {
+    hidden = !hidden
+    Store.put('sidebarHidden', hidden ? '1' : '0')
+    control.button.focus({ preventScroll: true })
+    setFocus(control.button)
+    paint()
+  }, { icon: 'sidebar', iconOnly: true, className: 'round sidebar-toggle' })
+  control.button.setAttribute('aria-controls', sidebar.id)
+  function paint() {
+    screen.classList.toggle('sidebar-hidden', hidden)
+    sidebar.inert = hidden
+    sidebar.setAttribute('aria-hidden', String(hidden))
+    control.setLabel(hidden ? 'Show sidebar' : 'Hide sidebar')
+    control.button.setAttribute('aria-expanded', String(!hidden))
+  }
+  screen.appendChild(control.el)
+  paint()
+}
+
 export const App = {
   name: '' as Name | '', params: undefined as any, screen: null as Screen | null,
   register(name: Name, f: (p: any) => Screen) { factories[name] = f },
 
   go(name: Name, params?: any) {
+    if (this.screen && this.name !== 'player' && (['settings', 'diagnostics', 'login', 'freeguide', 'playlist'].includes(name) || (name === 'language' && !params?.first) || (name === 'disclaimer' && params?.view))) {
+      openPreference(name, params)
+      return
+    }
     if (new URLSearchParams(location.search).has('playerView') && name !== 'player') {
       if (playerViewNavigationPending) return
       playerViewNavigationPending = true
@@ -102,6 +134,7 @@ export const App = {
   },
 
   goNow(name: Name, params?: any) {
+    closeUtility()
     if (this.screen?.keepAlive?.() && this.name === 'player' && name !== 'player') {
       backgroundPlayer = { screen: this.screen, params: this.params }
       playerHost().classList.add('background')
@@ -113,6 +146,21 @@ export const App = {
     this.name = name; this.params = params
     if (!new URLSearchParams(location.search).has('playerView')) window.goTvDesktop.setMainScreen(name)
     const s = factories[name](params)
+    if (name === 'country' || (name === 'language' && params?.first) || (name === 'disclaimer' && !params?.view)) {
+      const artwork = onboardingArtwork()
+      s.el.classList.add('onboarding-art')
+      s.el.prepend(artwork.el)
+      const unmount = s.unmount
+      s.unmount = () => { artwork.dispose(); unmount?.() }
+    }
+    const sidebar = s.el.querySelector<HTMLElement>(':scope > .header')
+    if (sidebar && name !== 'player') {
+      const workspace = h('div', { class: 'v2-workspace' })
+      for (const child of Array.from(s.el.childNodes)) if (child !== sidebar) workspace.appendChild(child)
+      s.el.classList.add('v2-shell')
+      s.el.appendChild(workspace)
+      installSidebarToggle(s.el, sidebar)
+    }
     this.screen = s
     if (name === 'player') {
       const player = playerHost()
@@ -121,6 +169,7 @@ export const App = {
     } else host.appendChild(s.el)
     setRoot(s.el); setFocus(null)
     if (s.mount) s.mount()
+    if (name !== 'player') installLiquidSurfaces(s.el)
   },
 
   restoreBackgroundPlayer() {
@@ -150,7 +199,7 @@ export const App = {
   /** [launch]: the app is starting, so it opens on the tab chosen in Settings, Startup (Back then goes to Home). */
   home(launch = false) {
     if (Store.disclaimerV < DISCLAIMER_VERSION) { this.go('disclaimer'); return }
-    if (!Store.hasAccess) Store.freeOnly = true // Jio sign-in lives in Settings; there is no sign-in screen at start
+    if (!Store.hasAccess) Store.freeOnly = true // Jio sign-in is available from the sidebar account footer.
     if (!Store.countryDone) {
       if (!Store.langsDone) { this.go('country'); return }
       const saved = presetOf(Store.playlistUrl)?.code
@@ -166,12 +215,13 @@ export const App = {
     install({
       onBack: () => {
         if (dialogEl) { closeDialog(); return true }
+        if (utility) { utility.screen.onBack?.(); return true }
         const s = this.screen
         if (s && s.onBack && s.onBack()) return true
         if (this.name === 'home') exitDialog(); else if (this.name !== 'login') this.go('home')
         return true
       },
-      onKey: (a, e) => (dialogEl ? false : !!(this.screen && this.screen.onKey && this.screen.onKey(a, e))),
+      onKey: (a, e) => (dialogEl ? false : utility ? !!utility.screen.onKey?.(a, e) : !!this.screen?.onKey?.(a, e)),
     })
     splash(() => this.home(true))
   },
@@ -210,68 +260,114 @@ function categoryDescription(): string {
 
 export function makeHeader(active: Name): Header {
   const inIndia = Store.jioAvailable
-  const pill = (label: string | null, ic: string | null, to: Name) => {
-    const el = h('div', { class: 'pill' + (to === active ? ' on' : '') + (ic ? ' icon' : ''), f: true, 'data-tab': to, onclick: () => { if (to !== active) App.go(to) } }, ic ? icon(ic, 24) : label)
-    // Hold OK on a tab to move it with Left/Right; the search button stays first and the order is remembered.
-    if (!ic) el.addEventListener('vhold', () => beginMove(el, 'x', 1, () => Order.save('tabs', Array.prototype.slice.call(nav.children, 1).map((c: HTMLElement) => c.getAttribute('data-tab') || ''))))
-    return el
-  }
-  const nav: HTMLElement = h('div', { class: 'nav' }, pill(null, 'search', 'search'), navTabs().map((i) => pill(i[0], null, i[1])))
-  const status = h('span', { class: 'status', role: 'status', 'aria-live': 'polite' })
+  const symbols: Partial<Record<Name, string>> = { home: 'home', jiotv: 'play', freetv: 'list', hd: 'aspect', guide: 'guide', favs: 'starO', search: 'search' }
+  const nav = glassNavigation([{ label: 'Search', name: 'search', icon: 'search' }, ...navTabs().map(([label, name]) => ({ label, name, icon: symbols[name] || 'list' }))], active, name => { if (name !== active) App.go(name as Name) })
   const categoryChoice = categoryDescription()
   const category = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose home categories. Current: ${categoryChoice}`, 'data-tooltip': `Choose categories · ${categoryChoice}`, onclick: () => App.go('language', { first: false, categories: true, returnTo: active }) }, icon('categories', 24))
   const languageChoice = languageDescription()
   const language = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose channel languages. Current: ${languageChoice}`, 'data-tooltip': `Choose languages · ${languageChoice}`, onclick: () => App.go('language', { first: false, returnTo: active }) }, icon('language', 24))
-  const country = h('div', { class: 'circle header-country header-shortcut', f: true, 'aria-label': `Choose country for Free TV. Current: ${countryName(Store.countryCode)}`, 'data-tooltip': `Choose country · ${countryName(Store.countryCode)}`, onclick: () => App.go('playlist', { returnTo: active }) }, countryFlag(Store.countryCode))
-  const actionLabel = inIndia ? (Store.loggedIn ? 'Jio TV account' : 'Connect Jio TV') : 'Refresh Free TV channels'
-  const headerAction = h('div', { class: 'circle', f: true,
-    'aria-label': actionLabel, 'data-tooltip': actionLabel,
-    onclick: () => { if (inIndia) { if (Store.loggedIn) App.go('settings', { cat: 2 }); else App.go('login', { returnTo: active }) } else if (!Free.loading) { Catalog.start(true); update() } } },
-    inIndia && !Store.loggedIn
-      ? h('span', { class: 'jio-tv-mark', 'aria-hidden': 'true' }, h('span', { class: 'jio-tv-screen' }, h('span', { class: 'jio-tv-play' })))
-      : icon(inIndia ? 'account' : 'refresh', 24))
-  const actionGroup = h('div', { class: 'header-refresh' }, headerAction, status)
-  const update = () => {
-    status.textContent = !inIndia && Free.loading ? 'Refreshing Free TV…' : ''
-    status.style.display = !inIndia && Free.loading ? '' : 'none'
-    headerAction.classList.toggle('spin', !inIndia && Free.loading)
+  const country = h('div', { class: 'circle header-country header-shortcut', f: true, 'aria-label': `Choose country for Free TV. Current: ${countryName(Store.countryCode)}`, 'data-tooltip': `Choose country · ${countryName(Store.countryCode)}`, onclick: () => App.go('playlist', { returnTo: active }) }, icon('globe', 24))
+  const profileState = () => ({ ...Store.json<{ phone?: string; name?: string; photo?: string }>('jioProfile', {}),
+    displayName: Store.displayName, inIndia, connected: Store.jioConnected, guest: !Store.loggedIn })
+  const changeMode = async (guest: boolean) => {
+    if (guest === !Store.loggedIn) return
+    await window.goTvDesktop.closePlayerView()
+    Store.put('jioGuestMode', guest ? '1' : '0'); Store.freeOnly = guest
+    Catalog.reset(); App.home()
   }
-  update()
+  const account = glassAccountFooter(profileState(), {
+    connect: () => App.go('login', { returnTo: active }),
+    account: () => changeMode(false), guest: () => changeMode(true),
+    signOut: () => dialog('Sign out of Jio TV?', 'You can keep watching Free TV in Guest Mode.', 'Cancel', 'Sign Out', () => { void signOut() }, true),
+  })
+  async function signOut() {
+    try {
+      await window.goTvDesktop.logoutJio()
+      await window.goTvDesktop.closePlayerView()
+      Store.clear(); Store.freeOnly = true; Catalog.reset(); App.home()
+    } catch {
+      dialog('Could not sign out', 'Your account is still connected. Please try again.', 'Close', 'Try Again', () => { void signOut() })
+    }
+  }
+  const update = () => account.update(profileState())
   const el = h('div', { class: 'header' },
-    h('div', { class: 'brand' }, brandMark(40), 'GO TV'),
     nav,
-    h('div', { class: 'hright' }, country, language, category, actionGroup, h('div', { class: 'circle header-shortcut', f: true, 'aria-label': 'Open settings', 'data-tooltip': 'Open settings', onclick: () => App.go('settings') }, icon('settings', 24))))
+    h('div', { class: 'hright' }, country, language, category, h('div', { class: 'circle header-shortcut', f: true, 'aria-label': 'Open settings', 'data-tooltip': 'Open settings', onclick: () => App.go('settings') }, icon('settings', 24))))
+  const names = ['Country', 'Languages', 'Categories', 'Settings']
+  const shortcuts = [country, language, category, el.querySelector('.hright > .circle:last-child') as HTMLElement]
+  shortcuts.forEach((control, index) => {
+    const action = glassAction(names[index], () => control.click(), { className: control.className, graphic: control.firstElementChild as HTMLElement, quiet: true })
+    for (const attribute of ['aria-label', 'data-tooltip']) {
+      const value = control.getAttribute(attribute)
+      if (value) action.button.setAttribute(attribute, value)
+    }
+    control.replaceWith(action.el)
+  })
+  el.appendChild(account.el)
+  nav.setAttribute('aria-label', 'Main navigation')
+  nav.setAttribute('role', 'navigation')
+  el.insertBefore(h('div', { class: 'v2-sidebar-heading' }, 'Preferences'), el.querySelector('.hright'))
   return { el, update, firstFocus: nav.children[1] as HTMLElement }
 }
 
 // ------------------------------------------------------------------ dialogs
 export function closeDialog() {
   if (!dialogEl) return
-  dialogEl.parentNode && dialogEl.parentNode.removeChild(dialogEl)
+  dialogDispose?.(); dialogDispose = null
+  clear(dialogEl)
+  dialogEl.remove()
   dialogEl = null
-  if (App.screen) setRoot(App.screen.el)
+  if (utility) setRoot(utility.screen.el)
+  else if (App.screen) setRoot(App.screen.el)
   if (dialogReturn && document.body.contains(dialogReturn)) setFocus(dialogReturn); dialogReturn = null
 }
 
+function closeUtility(refresh = false) {
+  const old = utility
+  if (!old) return
+  utility = null
+  old.screen.unmount?.(); clear(old.screen.el); clear(old.host); old.host.remove()
+  if (App.screen) setRoot(App.screen.el)
+  if (old.returnFocus?.isConnected) setFocus(old.returnFocus)
+  if (refresh) App.goNow(old.base.name === 'jiotv' && (!Store.jioAvailable || !Store.loggedIn) ? 'home' : old.base.name, old.base.params)
+}
+
+function openPreference(name: Name, params?: any) {
+  closeDialog()
+  const previous = utility
+  const base = previous?.base || { name: App.name as Name, params: App.params }
+  const returnFocus = previous?.returnFocus || focused()
+  closeUtility()
+  const back = () => previous?.name === 'settings' ? openPreference('settings', previous.params) : closeUtility(true)
+  const settingsBack = previous?.name === 'settings' && (name === 'disclaimer' || name === 'diagnostics' || name === 'freeguide' || (name === 'playlist' && params?.sourceOnly))
+  const options = { ...params, modal: true, settingsBack, onDone: back, onCancel: back, onClose: () => closeUtility(true) }
+  const content = factories[name](options)
+  const title = name === 'settings' ? 'Settings' : name === 'diagnostics' ? 'Playback diagnostics' : name === 'login' ? 'Sign in to Jio TV' : name === 'freeguide' ? 'Programme guides' : name === 'disclaimer' ? 'Content notice' : name === 'playlist' ? (params?.sourceOnly ? 'Playlist source' : 'Country') : params?.categories ? 'Categories' : 'Languages'
+  const host = h('div')
+  utility = { host, screen: content, name, params: options, base, returnFocus }
+  host.appendChild(glassPreferenceDialog(title, content.el, () => content.onBack?.(), () => {
+    if (!content.el.isConnected) return
+    setRoot(content.el); content.mount?.();
+  }, ['settings','diagnostics','login','freeguide','disclaimer'].includes(name) || params?.sourceOnly ? 'utility-dialog utility-' + name : '', settingsBack))
+  document.getElementById('app')!.appendChild(host)
+}
+
 /** Modal with two buttons; the first (Cancel) has focus so a stray OK can't confirm. */
-export function dialog(title: string, message: string, cancelLabel: string, okLabel: string, onOk: () => void) {
+export function dialog(title: string, message: string, cancelLabel: string, okLabel: string, onOk: () => void, destructive = false) {
   closeDialog()
   dialogReturn = focused()
-  const cancel = h('div', { class: 'btn', f: true, onclick: () => closeDialog() }, cancelLabel)
-  const ok = h('div', { class: 'btn', f: true, onclick: () => { closeDialog(); onOk() } }, okLabel)
-  dialogEl = h('div', { class: 'dlg-bg' }, h('div', { class: 'dlg' }, h('h3', null, title), h('p', null, message), h('div', { class: 'bs' }, cancel, ok)))
+  dialogEl = h('div', null, glassConfirm(title, message, cancelLabel, okLabel, () => closeDialog(), onOk, destructive))
   document.getElementById('app')!.appendChild(dialogEl)
-  setRoot(dialogEl); setFocus(cancel)
+
 }
 
 /** A short list of choices over the screen (the hold-OK menu of a favourite). Back closes it. */
-export function menu(head: HTMLElement, options: Array<{ label: string; bad?: boolean; act: () => void }>) {
+export function menu(head: HTMLElement, options: Array<{ label: string; bad?: boolean; primary?: boolean; act: () => void }>) {
   closeDialog()
   dialogReturn = focused()
-  const rows = options.map((o) => h('div', { class: 'btn mrow' + (o.bad ? ' bad' : ''), f: true, onclick: () => { closeDialog(); o.act() } }, o.label))
-  dialogEl = h('div', { class: 'dlg-bg' }, h('div', { class: 'dlg menu' }, head, rows))
+  dialogEl = h('div', null, glassMenu(head, options, () => closeDialog()))
   document.getElementById('app')!.appendChild(dialogEl)
-  setRoot(dialogEl); setFocus(rows[0])
+
 }
 
 export function exitDialog() { dialog('Exit the app?', "You'll need to reopen it to keep watching.", 'Cancel', 'Exit', () => Platform.exit()) }
@@ -283,17 +379,13 @@ export { focusFirst }
 function splash(next: () => void) {
   const host = document.getElementById('app')!
   clear(host)
-  const launch = h('div', { class: 'splash go-splash', role: 'status', 'aria-label': 'Starting GO TV' },
-    h('div', { class: 'go-splash-sweep', 'aria-hidden': 'true' }),
-    h('div', { class: 'go-splash-content' },
-      h('div', { class: 'go-splash-lockup' },
-        h('div', { class: 'go-splash-mark' }, brandMark(148)),
-        h('div', { class: 'go-splash-wordmark' },
-          h('div', { class: 'go-splash-kicker' }, 'LIVE TELEVISION'),
-          h('div', { class: 'go-splash-title' }, 'GO TV'),
-          h('div', { class: 'go-splash-rule', 'aria-hidden': 'true' }))),
-      h('div', { class: 'go-splash-status' },
-        h('span', { class: 'go-splash-status-text' }, 'Getting your channels ready'))))
+  const artwork = onboardingArtwork()
+  const returning = Store.langsDone
+  const greetingName = returning ? Store.displayName.trim().split(/\s+/)[0] : Store.displayName
+  const status = glassLaunchStatus(returning, greetingName)
+  const sweep = { ...LAUNCH_SWEEP, colors: Store.loggedIn && Store.jioAvailable
+    ? ['#651a1c', '#d8302f', '#ff675c', '#ffd6d0'] : LAUNCH_SWEEP.colors }
+  const launch = h('div', { class: 'splash go-splash' }, artwork.el, status)
   host.appendChild(launch)
   let painted = false
   let shownLongEnough = false
@@ -301,13 +393,23 @@ function splash(next: () => void) {
   let finished = false
   let deadline = 0
   let removeServiceListener: (() => void) | null = null
+  let stopWarming = () => {}
   const finish = () => {
     if (finished || !painted || !shownLongEnough || !ready) return
     finished = true
     window.clearTimeout(deadline)
     removeServiceListener?.()
+    stopWarming()
+    const message = status.querySelector('p')
+    if (message) message.textContent = returning ? 'Let’s watch.' : 'Let’s get started.'
+    let changed = false
+    const change = () => { if (changed) return; changed = true; artwork.dispose(); next() }
+    try {
+      if (returning && sweepPage({ ...sweepFrom(status, sweep.from), ...sweep, under: null,
+        work: Promise.resolve(), change })) return
+    } catch { /* A graphics failure must never prevent the app from opening. */ }
     launch.classList.add('is-leaving')
-    window.setTimeout(next, 260)
+    window.setTimeout(change, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260)
   }
   if (!ready) {
     // A slow or unavailable Jio service must not hold up Free TV or Settings.
@@ -320,6 +422,7 @@ function splash(next: () => void) {
   }
   window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
     painted = true
+    if (returning) stopWarming = warmSweep(status, sweep.from)
     window.setTimeout(() => { shownLongEnough = true; finish() }, 1_450)
     if (!ready) deadline = window.setTimeout(() => { ready = true; finish() }, 2_000)
   }))

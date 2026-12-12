@@ -15,3 +15,15 @@ GO TV source code is licensed under the root [MIT license](../LICENSE). That lic
 The app fetches channel lists from [AdeelWajid's validated IPTV list](https://github.com/AdeelWajid/iptv_validated_list) and [IPTV-org](https://github.com/iptv-org/iptv) at runtime. IPTV-org's repository is dedicated to the public domain; channel streams can have separate rights and geographic restrictions. The app does not bundle these playlists or streams.
 
 The optional guide fetches data from [IPTV-EPG.org](https://iptv-epg.org/) and [Open-EPG](https://www.open-epg.com/) at runtime. These feeds are not represented here as open-source or licensed for redistribution. [IPinfo](https://ipinfo.io/) provides an optional country lookup service; it is a service credit, not an open-source license claim. GO TV does not bundle a Widevine CDM.
+
+## Search category photography
+
+Bundled category photographs are from Unsplash and are used under the Unsplash
+License: https://unsplash.com/license . Source image URLs are recorded in
+`src/renderer-assets/category-posters/sources.json` (also bundled with the app).
+The photographic category designs and CSS colour treatments are GO TV assets;
+they do not include Apple TV promotional posters or imply Apple affiliation.
+
+## Onboarding channel logos
+
+Channel names and logos identify their respective broadcasters and remain the property of their owners. Bundled logo source URLs are recorded in `renderer/onboarding-channels/sources.json`. Their decorative appearance does not indicate channel availability or subscription entitlement.

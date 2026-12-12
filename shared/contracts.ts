@@ -99,6 +99,8 @@ export interface GoTvDesktopAPI {
   pictureInPicture(source: PictureInPictureSource, action: PictureInPictureAction, channelId?: string, streamUrl?: string): Promise<PictureInPictureResult>;
   openPlayerView(params: unknown): Promise<void>;
   closePlayerView(): Promise<void>;
+  reportPlaybackStatus(channelId: string, playing: boolean): Promise<void>;
+  getPlaybackStatus(): Promise<{ channelId: string; playing: boolean } | null>;
   beginPlayerViewNavigation(): void;
   navigateFromPlayerView(name: string, params?: unknown): Promise<void>;
   setMainScreen(name: string): void;
@@ -107,7 +109,7 @@ export interface GoTvDesktopAPI {
   restorePlayerWindow(): Promise<void>;
   checkPremiumEntitlement(channelId: string): Promise<'entitled' | 'not-entitled' | 'unknown'>;
   sendLoginOtp(phoneNumber: string): Promise<boolean>;
-  verifyLoginOtp(phoneNumber: string, otp: string): Promise<{ ok: boolean; message: string }>;
+  verifyLoginOtp(phoneNumber: string, otp: string): Promise<{ ok: boolean; message: string; profile?: { phone: string; name?: string; photo?: string } }>;
   logoutJio(): Promise<void>;
   toggleFullscreen(): Promise<boolean>;
   setFullscreen(enabled: boolean): Promise<boolean>;

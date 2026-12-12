@@ -8,7 +8,7 @@ let root: HTMLElement | null = null // focus search is limited to the active lay
 let backHandler: (() => boolean) | null = null
 let keyHandler: ((a: Action, e: KeyboardEvent) => boolean) | null = null
 
-const visible = (el: HTMLElement) => !!(el.offsetWidth || el.offsetHeight) && getComputedStyle(el).visibility !== 'hidden'
+const visible = (el: HTMLElement) => !el.closest('[inert]') && !el.matches(':disabled, [aria-disabled="true"]') && !!(el.offsetWidth || el.offsetHeight) && getComputedStyle(el).visibility !== 'hidden'
 export const focusables = (r: ParentNode = root || document): HTMLElement[] => Array.from(r.querySelectorAll<HTMLElement>('[data-f]')).filter(visible)
 
 export function setRoot(el: HTMLElement | null) {
@@ -62,6 +62,7 @@ export function install(opts: { onBack: () => boolean; onKey?: (a: Action, e: Ke
   backHandler = opts.onBack; keyHandler = opts.onKey || null
   let holdTimer = 0, held = false
   document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.composedPath().some(node => node instanceof Element && node.matches('[data-pip-control], [data-glass-popup], [role=dialog], [role=alertdialog], [role=combobox], [role=radiogroup], [role=slider]'))) return
     if (document.documentElement.classList.contains('desktop-ui') && e.target instanceof HTMLElement && e.target.matches('input, textarea, select, [contenteditable="true"]') && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') { document.documentElement.classList.add('keyboard-nav'); document.documentElement.classList.remove('pointer-nav') }
     const a = keyAction(e.keyCode)
@@ -81,6 +82,7 @@ export function install(opts: { onBack: () => boolean; onKey?: (a: Action, e: Ke
     else if (a.type === 'back') { backHandler && backHandler(); e.preventDefault() }
   })
   document.addEventListener('keyup', (e) => {
+    if (e.defaultPrevented || e.composedPath().some(node => node instanceof Element && node.matches('[data-pip-control], [data-glass-popup], [role=dialog], [role=alertdialog], [role=combobox], [role=radiogroup], [role=slider]'))) return
     if (document.documentElement.classList.contains('desktop-ui') && e.key === 'Enter' && e.target instanceof HTMLElement && e.target.matches('input, textarea, select, [contenteditable="true"]')) return
     const a = keyAction(e.keyCode)
     if (!a || a.type !== 'ok') return

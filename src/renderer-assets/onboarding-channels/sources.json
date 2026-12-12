@@ -1,0 +1,82 @@
+[
+  {
+    "name": "Colors",
+    "file": "colors.png",
+    "url": "https://dvdh7g0f0hwck.cloudfront.net/assets/images/channel/Colors_Transparent_16069908-8494-4eb4-bd40-5afca3969088.png"
+  },
+  {
+    "name": "Sony Entertainment Television HD",
+    "file": "sony.png",
+    "url": "https://dtil.tmsimg.com/assets/s159096_ld_h15_aa.png?lock=720x540"
+  },
+  {
+    "name": "History TV18 HD",
+    "file": "history.png",
+    "url": "https://dtil.tmsimg.com/assets/s143133_ld_h15_aa.png?lock=720x540"
+  },
+  {
+    "name": "NDTV 24x7",
+    "file": "ndtv.png",
+    "url": "https://dvdh7g0f0hwck.cloudfront.net/assets/images/channel/NDTV24x7_Transparent_9b042a6f-d40f-465a-998f-627ee6841919.png"
+  },
+  {
+    "name": "9XM",
+    "file": "9xm.png",
+    "url": "https://dtil.tmsimg.com/assets/s77447_ld_h15_aa.png?lock=720x540"
+  },
+  {
+    "name": "B4U Movies",
+    "file": "b4u.png",
+    "url": "https://dtil.tmsimg.com/assets/s140063_ld_h9_aa.png?lock=720x540"
+  },
+  {
+    "name": "DD Sports HD",
+    "file": "sports.png",
+    "url": "https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_DD_SPORTS_HD/images/LOGO_HD/LOGO_HD_image.png"
+  },
+  {
+    "name": "DD National HD",
+    "file": "national.png",
+    "url": "https://dtil.tmsimg.com/assets/s158252_ld_h9_aa.png?lock=720x540"
+  },
+  {
+    "name": "Star Vijay",
+    "file": "vijay.png",
+    "url": "https://d229kpbsb5jevy.cloudfront.net/yupptvnew/content/common/logos/channel/logos/iuxvzu.png"
+  },
+  {
+    "name": "Colors Gujarati",
+    "file": "gujarati.png",
+    "url": "https://dvdh7g0f0hwck.cloudfront.net/assets/images/channel/ColorsGujarati_Transparent_be98c08f-59cb-44a4-a08c-db34390b8dae.png"
+  },
+  {
+    "name": "News18 India",
+    "file": "news18.png",
+    "url": "https://ltsk-cdn.s3.eu-west-1.amazonaws.com/jumpstart/Temp_Live/cdn/HLS/Channel/transparentImages/News18%20India.png"
+  },
+  {
+    "name": "Shemaroo TV",
+    "file": "shemaroo.png",
+    "url": "https://xstreamcp-assets-msp.streamready.in/assets/LIVETV/LIVECHANNEL/LIVETV_LIVETVCHANNEL_SHEMAROO_TV/images/LOGO_HD/image.png"
+  },
+  {
+    "name": "Star Sports Khel",
+    "file": "khel.png",
+    "url": "https://dtil.tmsimg.com/assets/s143809_ld_h15_ab.png?lock=720x540"
+  },
+  {
+    "name": "ABP News",
+    "file": "abp.png",
+    "url": "https://ltsk-cdn.s3.eu-west-1.amazonaws.com/jumpstart/Temp_Live/cdn/HLS/Channel/transparentImages/ABP%20NWS.png"
+  },
+  {
+    "name": "Colors Marathi HD",
+    "file": "marathi.png",
+    "url": "https://ltsk-cdn.s3.eu-west-1.amazonaws.com/jumpstart/Temp_Live/cdn/HLS/Channel/transparentImages/Colors-Marathi-HD-WB-Transparent.png"
+  },
+  {
+    "name": "Zee Bangla HD",
+    "file": "bangla.png",
+    "url": "https://dtil.tmsimg.com/assets/GNLZZGG0022T6DC.png?lock=720x540"
+  }
+]

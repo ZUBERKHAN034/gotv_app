@@ -1,4 +1,4 @@
-import type { Channel } from './types'
+import { LANGUAGES, type Channel } from './types'
 
 /** Port of Free.kt's parser: iptv-org style M3U -> channels + categories (most populated first). */
 
@@ -118,6 +118,10 @@ export const Free = {
   error: '' as string,
   catalogSource: 'custom' as 'validated' | 'iptv-org' | 'custom',
   loadedUrl: '' as string,
+  loadedRequestUrl: '',
+  loadTask: null as Promise<void> | null,
+  requestedUrl: '',
+  loadVersion: 0,
   langIds: null as Set<string> | null,
   langKey: '',
   channelLanguages: new Map<string, string[]>(),
@@ -138,6 +142,12 @@ export const Free = {
       const matching = this.channels.filter((c) => this.channelLanguages.get(c.id)?.some((name) => picked.has(name)))
       return matching.length ? matching : this.channels
     }
+    if (this.languageForUrl === this.loadedUrl && this.availableLanguages.length) {
+      const selected = new Set(Store.langs.map(id => LANGUAGES[id]))
+      if (!selected.size) return this.channels
+      const matching = this.channels.filter(c => this.channelLanguages.get(c.id)?.some(name => selected.has(name)))
+      if (matching.length) return matching
+    }
     const ids = this.langIds
     if (!ids || !this.channels.some((c) => ids.has(c.id))) return this.channels
     return this.channels.filter((c) => ids.has(c.id))
@@ -145,25 +155,26 @@ export const Free = {
 
   /** Read the languages for the current playlist's channels, then expose only choices that actually occur. */
   async loadCountryLanguages(done: () => void): Promise<void> {
-    if (Store.jioAvailable || !this.channels.length) return
-    if (this.languageForUrl === this.loadedUrl && !this.languageLoading) { done(); return }
+    if (!this.channels.length || this.loadedRequestUrl !== Store.playlistUrl) return
+    if (this.languageForUrl === this.loadedUrl && !this.languageLoading && !this.languageError) { done(); return }
     if (this.languageTask) {
       await this.languageTask
       if (this.languageForUrl !== this.loadedUrl) return this.loadCountryLanguages(done)
       done(); return
     }
-    const url = this.loadedUrl
+    const url = this.loadedUrl, channels = this.channels
     this.languageLoading = true; this.languageError = ''; done()
     this.languageTask = (async () => {
-      let index = new Map<string, Set<string>>()
+      let index = new Map<string, Set<string>>(), error = ''
       try { index = await languageIndex() }
-      catch { this.languageError = 'Could not load language information. All channels remain visible.' }
-      if (url !== this.loadedUrl) return
+      catch { error = 'Language details are unavailable. You can continue with all languages.' }
+      if (channels !== this.channels || this.loadedRequestUrl !== Store.playlistUrl) return
       const matches = new Map<string, string[]>()
       const counts = new Map<string, number>()
-      for (const channel of this.channels) {
+      for (const channel of channels) {
         const indexed = index.get((channel.tvgId || '') + '|' + channel.url)
-        const names = Array.from(new Set([...(channel.languages || []), ...(indexed || [])]))
+        const names = Array.from(new Set([...(channel.languages || []), ...(indexed || [])].map(name =>
+          ({ Oriya: 'Odia', Bangla: 'Bengali' } as Record<string, string>)[name] || name)))
         if (!names.length) continue
         matches.set(channel.id, names)
         for (const name of names) counts.set(name, (counts.get(name) || 0) + 1)
@@ -171,42 +182,58 @@ export const Free = {
       this.channelLanguages = matches
       this.availableLanguages = Array.from(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       this.languageForUrl = url
+      this.languageError = error
     })()
     await this.languageTask
     this.languageTask = null; this.languageLoading = false; done()
-    if (url !== this.loadedUrl) void this.loadCountryLanguages(done)
+    if (channels !== this.channels) await this.loadCountryLanguages(done)
   },
 
   async load(force: boolean, done: () => void): Promise<void> {
-    if (this.loading || (!force && this.channels.length)) return
+    const chosenUrl = Store.playlistUrl
+    if (this.loadTask && this.requestedUrl === chosenUrl) { await this.loadTask; done(); return }
+    if (!force && this.channels.length && this.loadedRequestUrl === chosenUrl) { done(); return }
+    const version = ++this.loadVersion
+    this.requestedUrl = chosenUrl
+    if (this.loadedRequestUrl !== chosenUrl) {
+      this.channels = []; this.cats = []; this.loadedUrl = ''; this.loadedRequestUrl = ''
+      this.channelLanguages.clear(); this.availableLanguages = []; this.languageForUrl = ''; this.languageError = ''
+      this.langIds = null; this.langKey = ''
+    }
     this.loading = true; this.error = ''; done()
-    try {
-      const chosenUrl = Store.playlistUrl
-      let url = chosenUrl
-      let result: Awaited<ReturnType<typeof cachedText>>
-      let p: Parsed | null
+    const current = () => version === this.loadVersion && chosenUrl === Store.playlistUrl
+    const task = (async () => {
       try {
-        result = await cachedText(url, force)
-        p = parseM3u(result.text)
-        if (!p) throw new Error('The playlist had no playable channels')
-      } catch (e) {
-        const selected = presetOf(chosenUrl)
-        if (selected?.source !== 'validated') throw e
-        url = presetUrl('iptv-org', selected.code)
-        result = await cachedText(url, force, 24 * 3600_000)
-        p = parseM3u(result.text)
-        if (!p) throw new Error('The backup playlist had no playable channels')
-      }
-      if (p) {
+        let url = chosenUrl
+        let result: Awaited<ReturnType<typeof cachedText>>
+        let p: Parsed | null
+        try {
+          result = await cachedText(url, force)
+          p = parseM3u(result.text)
+          if (!p) throw new Error('The playlist had no playable channels')
+        } catch (e) {
+          if (!current()) return
+          const selected = presetOf(chosenUrl)
+          if (selected?.source !== 'validated') throw e
+          url = presetUrl('iptv-org', selected.code)
+          result = await cachedText(url, force, 24 * 3600_000)
+          p = parseM3u(result.text)
+          if (!p) throw new Error('The backup playlist had no playable channels')
+        }
+        if (!current()) return
         this.channels = p.channels; this.cats = p.cats
         this.channelLanguages.clear(); this.availableLanguages = []; this.languageForUrl = ''
         this.catalogSource = presetOf(url)?.source || 'custom'
-        this.loadedUrl = url
-        if (result.checkedAt) try { Store.put('freeCheckedAt', String(result.checkedAt)) } catch { /* storage full: channels still loaded */ }
+        this.loadedUrl = url; this.loadedRequestUrl = chosenUrl
+        if (result.checkedAt) try { Store.put('freeCheckedAt', String(result.checkedAt)) } catch { /* storage full */ }
         if (force && result.stale) this.error = 'Refresh failed; showing the saved playlist.'
-      } else this.error = 'The playlist had no playable channels'
-    } catch (e) { this.error = (e as Error).message || 'Could not load the free channels' }
-    this.loading = false; done()
+      } catch (e) { if (current()) this.error = (e as Error).message || 'Could not load the free channels' }
+      finally {
+        if (version === this.loadVersion) { this.loading = false; this.loadTask = null; done() }
+      }
+    })()
+    this.loadTask = task
+    await task
   },
 
   /** Switch playlist: fetch first and keep it only if it parses, so a bad link never wipes the list. Returns an error message or null. */
@@ -217,6 +244,7 @@ export const Free = {
       const p = parseM3u(t)
       if (!p) return 'The playlist had no playable channels'
       try { Store.put('fm:' + hash(url), t); Store.put('fm:' + hash(url) + ':t', String(Date.now())) } catch { /* ignore */ }
+      ++this.loadVersion; this.loadTask = null; this.loading = false; this.loadedRequestUrl = url
       Store.playlistUrl = url; this.channels = p.channels; this.cats = p.cats; this.channelLanguages.clear(); this.availableLanguages = []; this.languageForUrl = ''; this.catalogSource = presetOf(url)?.source || 'custom'; this.loadedUrl = url; this.error = ''
       try { Store.put('freeCheckedAt', String(Date.now())) } catch { /* storage full: playlist still switched */ }
       return null

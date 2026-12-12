@@ -1,3 +1,4 @@
+import { trackPopupPreview } from './preview-popup'
 import { beginMove, Order } from './reorder'
 import { Catalog, Epg } from '../catalog'
 import { clear, h, icon } from '../dom'
@@ -9,6 +10,8 @@ import { App, makeHeader, type Name, type Screen } from './app'
 import { artBg, fmtTime, langName, liveBadge, logoBox, premiumBadge, progressBar, refreshPremiumBadges, sourceBadge, VList } from './widgets'
 import { Free } from '../free'
 import { publicPreviewSource } from './preview-source'
+import { glassPrimaryAction, glassAction } from './glass'
+import { channelBrowserScreen } from './channel-browser'
 
 /** JioTV, Free TV and HD: categories | channel list | live preview. One screen, three pools (port of LiveTvActivity / FreeTvActivity / HdTvActivity). */
 
@@ -17,6 +20,7 @@ interface Cat { key: string; label: string; count: number }
 const memo: { [k: string]: { cat: string; byGenre: boolean } } = {}
 
 export function browserScreen(kind: Kind): Screen {
+  if (document.documentElement.classList.contains('desktop-ui')) return channelBrowserScreen(kind)
   const name: Name = kind === 'jio' ? 'jiotv' : kind === 'free' ? 'freetv' : 'hd'
   const m = memo[kind] || (memo[kind] = { cat: '*', byGenre: Store.str('liveByGenre') !== '0' })
   let cats: Cat[] = []
@@ -48,10 +52,10 @@ export function browserScreen(kind: Kind): Screen {
   pArt.appendChild(pLogo); pArt.appendChild(pLang)
   const pSub = h('div', { class: 'sub' }), pTitle = h('div', { class: 'title' }), pMeta = h('div', { class: 'meta' }), pAccess = h('div', { class: 'premium-preview-status' })
   const pTm = h('div', { class: 'tm hide' }), pDesc = h('div', { class: 'desc' })
-  const watch = h('div', { class: 'btn small', f: true, onclick: () => preview && play(preview) }, icon('play', 22), 'Watch')
-  const acts = h('div', { class: 'acts' }, watch, h('div', { class: 'btn small ghost', f: true, onclick: () => App.go('guide', { id: preview?.id }) }, 'Guide'))
+  const watch = glassPrimaryAction('Watch Live', () => { if (preview) play(preview) })
+  const acts = h('div', { class: 'acts' }, watch, glassAction('Guide', () => App.go('guide', { id: preview?.id }), { icon: 'guide' }).el)
   const aside = h('div', { class: 'col-aside aside' }, pArt, pSub, pTitle, pMeta, pAccess, pTm, pDesc, acts,
-    h('div', { class: 'hint' }, 'Click Watch to play · Choose a category or another channel to browse'))
+    h('div', { class: 'hint' }, 'Click Watch Live to play · Choose a category or another channel to browse'))
 
   const body = h('div', { class: 'body' },
     h('div', { class: 'col-cats' }, tabs, catBox),
@@ -168,6 +172,7 @@ export function browserScreen(kind: Kind): Screen {
   // ---- preview
   function showPreview(ch: Channel) {
     if (preview && preview.id === ch.id) return
+    trackPopupPreview(video, ch.id)
     preview = ch
     pArt.style.background = artBg(ch.id)
     clear(pLogo); pLogo.appendChild(logoBox(ch, 64))

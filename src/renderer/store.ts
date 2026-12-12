@@ -22,13 +22,17 @@ export const Store = {
   get sso() { return get('sso') }, get auth() { return get('auth') }, get lb() { return get('lb') }, get refresh() { return get('refresh') },
   get uniqueId() { return get('uniqueId') }, get subscriberId() { return get('subscriberId') }, get uid() { return get('uid') },
   setAuth(a: string) { set('auth', a) },
-  get loggedIn() { return this.sso !== '' || get('desktopJioConnected') === '1' },
+  get jioConnected() { return this.sso !== '' || get('desktopJioConnected') === '1' },
+  get loggedIn() { return this.jioConnected && get('jioGuestMode') !== '1' },
   get freeOnly() { return get('freeOnly') === '1' },
   set freeOnly(v: boolean) { if (v) set('freeOnly', '1'); else del('freeOnly') },
   /** Version of the disclaimer the user accepted (0 = never). */
   get disclaimerV() { return Number(get('disclaimerV') || 0) },
   set disclaimerV(v: number) { set('disclaimerV', String(v)) },
   get hasAccess() { return this.loggedIn || this.freeOnly },
+  /** Local display identity, shared across Guest and Jio modes. */
+  get displayName() { return get('displayName') },
+  set displayName(value: string) { set('displayName', value.replace(/\s+/g, ' ').trim().slice(0, 40)) },
   get countryDone() { return get('countryDone') === '1' },
   get countryCode() { return get('countryCode') || 'in' },
   get jioAvailable() { return this.countryCode === 'in' },
@@ -36,7 +40,7 @@ export const Store = {
   save(s: { sso: string; auth: string; refresh: string; lb: string; uniqueId: string; subscriberId: string; uid: string }) {
     for (const k of Object.keys(s) as Array<keyof typeof s>) set(k, s[k])
   },
-  clear() { del('sso'); del('auth'); del('refresh'); del('desktopJioConnected') },
+  clear() { del('sso'); del('auth'); del('refresh'); del('desktopJioConnected'); del('jioGuestMode'); del('jioProfile') },
 
   /** Chosen Jio language ids. `langsDone` with an empty list means "all languages". */
   get langs(): number[] { return get('langs').split(',').map(Number).filter((n) => n > 0) },

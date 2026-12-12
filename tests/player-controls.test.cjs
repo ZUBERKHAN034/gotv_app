@@ -65,6 +65,31 @@ test('Shaka variant tracks supply quality and audio without getAudioTracks', () 
   assert.equal(shaka.selectedAudio, 'en')
 })
 
+test('HLS duplicate renditions keep their source indexes and selected tracks', () => {
+  const hls = {
+    levels: [{ height: 720, bitrate: 1_000_000 }, { height: 720, bitrate: 2_000_000 }, { height: 480, bitrate: 800_000 }],
+    audioTracks: [{ name: 'Hindi', lang: 'hi' }, { name: 'Hindi', lang: 'hi' }, { name: 'English', lang: 'en' }],
+    audioTrack: 1, currentLevel: 0, autoLevelEnabled: false, nextLevel: -1,
+  }
+  const video = { volume: 1, muted: false, paused: false }
+  const player = { hls }
+  let state = run('', undefined, video, player)
+  assert.equal(state.qualities.length, 2)
+  assert.equal(state.qualities[0].index, 0, 'selected rendition is retained')
+  assert.equal(state.qualities[0].selected, true)
+  assert.equal(state.audios.length, 2)
+  assert.equal(state.audios[0].index, 1, 'selected duplicate audio keeps its actual source index')
+  hls.autoLevelEnabled = true
+  state = run('', undefined, video, player)
+  assert.equal(state.qualities[0].index, 1, 'otherwise prefer the higher bitrate rendition')
+  run('quality', state.qualities[1].index, video, player)
+  assert.equal(hls.nextLevel, 2, 'selection uses source index, not deduplicated row position')
+  run('quality', -1, video, player)
+  assert.equal(hls.nextLevel, -1)
+  run('audio', state.audios[1].index, video, player)
+  assert.equal(hls.audioTrack, 2)
+})
+
 test('Travelxp restores the selected source track despite reversed language labels', async () => {
   for (const [preferred, expected] of [['en', 0], ['hi', 1]]) {
     const hls = { audioTracks: [{ name: 'English', lang: 'en' }, { name: 'Hindi', lang: 'hi' }], audioTrack: 1 - expected }

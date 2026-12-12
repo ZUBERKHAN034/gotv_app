@@ -1,7 +1,8 @@
+import { trackPopupPreview } from './preview-popup'
 import { clear, h } from '../dom'
 import { Engine, resolve } from '../playback'
 import type { Channel } from '../types'
-import { artBg, logoBox } from './widgets'
+import { artBg, channelAmbient, logoBox } from './widgets'
 import { publicPreviewSource } from './preview-source'
 
 /** One muted preview for the last watched hero when no poster is available. */
@@ -73,11 +74,12 @@ export function createHeroArtwork(backdrop: HTMLElement, hero: HTMLElement, scro
       generation++
       clearTimeout(posterTimeout)
       stopVideo()
+      trackPopupPreview(video, ch.id)
       channel = ch
       wantsPreview = false
       backdrop.style.background = artBg(ch.id)
       clear(logo)
-      logo.appendChild(logoBox(ch, 240))
+      logo.append(channelAmbient(ch), logoBox(ch, 240))
       logo.classList.remove('hide')
     },
     fallback,

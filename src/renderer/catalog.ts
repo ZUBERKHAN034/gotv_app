@@ -63,7 +63,7 @@ export const Catalog = {
 
   visible(c: Channel): boolean { const l = Store.langs; return !l.length || !LANGUAGES[c.lang] || l.indexOf(c.lang) >= 0 },
   /** Jio channels with a playback route, limited to the chosen languages; premium access is checked separately. */
-  playableChannels(): Channel[] { return Store.jioAvailable ? this.all.filter((c) => this.playable.has(c.id) && this.visible(c)) : [] },
+  playableChannels(): Channel[] { return Store.jioAvailable && Store.loggedIn ? this.all.filter((c) => this.playable.has(c.id) && this.visible(c)) : [] },
   freeChannels(): Channel[] { return Free.shown },
   allFor(c: Channel): Channel[] { return c.url ? this.freeChannels() : this.playableChannels() },
 
@@ -141,7 +141,7 @@ export const Catalog = {
     })
     if (Store.jioAvailable) void Free.loadLangs(changed)
     if (!Store.loggedIn || !Store.jioAvailable) {
-      if (!Store.jioAvailable && (this.scanning || this.all.length || this.playable.size)) {
+      if (this.scanning || this.all.length || this.playable.size) {
         gen++; this.scanning = false; this.scanned = 0; this.all = []; this.playable.clear()
       }
       changed(); return
