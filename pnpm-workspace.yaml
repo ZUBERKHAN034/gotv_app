@@ -2,3 +2,7 @@ blockExoticSubdeps: false
 allowBuilds:
   esbuild: true
   electron-winstaller: false
+  '@parcel/watcher': false
+permissions:
+  '@ui-sdk/core':
+    skills: false
