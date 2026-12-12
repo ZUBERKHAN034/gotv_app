@@ -43,7 +43,6 @@ win:
   icon: build/go-tv-icon.png
   target:
     - nsis
-    - portable
 linux:
   icon: build/go-tv-icon.png
   category: AudioVideo

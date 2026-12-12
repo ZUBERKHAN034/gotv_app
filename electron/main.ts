@@ -1,3 +1,4 @@
+import { PreparedPlayer } from './services/prepared-player';
 import { app, BrowserWindow, components, dialog, ipcMain, Menu, screen, session, webFrameMain, WebContentsView, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -242,33 +243,58 @@ function closePlayerView(): void {
   playerFrames.clear();
   freeMiniWindow = null;
   jioMiniWindow = null;
+  scheduleWindowsPlayer();
 }
 
-async function openPlayerView(params: unknown): Promise<void> {
-  if (!mainWindow || mainWindow.isDestroyed() || !params || typeof params !== 'object') throw new Error('Player window unavailable.');
-  closePlayerView();
-  pipBrowsingMain = false;
+function createPlayerRenderer(): { view: WebContentsView; ready: Promise<void> } {
   const view = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, 'preload.js'), contextIsolation: true,
     nodeIntegration: false, sandbox: true, backgroundThrottling: false,
   } });
-  playerView = view;
-  mainWindow.contentView.addChildView(view);
-  sizePlayerView();
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   view.webContents.on('did-frame-finish-load', inspectPlayerFrame);
   view.webContents.on('will-navigate', (event, target) => {
     try { if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', 'index.html')) event.preventDefault(); }
     catch { event.preventDefault(); }
   });
+  const ready = view.webContents.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'), { query: { playerView: '1' } });
+  return { view, ready };
+}
+
+const windowsPlayer = new PreparedPlayer(createPlayerRenderer, view => {
+  if (!view.webContents.isDestroyed()) view.webContents.close();
+});
+let preparePlayerTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleWindowsPlayer(): void {
+  if (process.platform !== 'win32') return;
+  if (preparePlayerTimer) clearTimeout(preparePlayerTimer);
+  preparePlayerTimer = setTimeout(() => {
+    preparePlayerTimer = null;
+    if (!isQuitting && mainWindow && !mainWindow.isDestroyed() && !playerView) {
+      try { windowsPlayer.prepare(); } catch { /* A click can retry without a prepared renderer. */ }
+    }
+  }, 2500);
+  preparePlayerTimer.unref();
+}
+
+async function openPlayerView(params: unknown): Promise<void> {
+  if (!mainWindow || mainWindow.isDestroyed() || !params || typeof params !== 'object') throw new Error('Player window unavailable.');
+  closePlayerView();
+  pipBrowsingMain = false;
+  const { view, ready } = process.platform === 'win32' ? windowsPlayer.take() : createPlayerRenderer();
+  playerView = view;
+  mainWindow.contentView.addChildView(view);
+  sizePlayerView();
   try {
-    await view.webContents.loadFile(path.join(APP_ROOT, 'renderer', 'index.html'), { query: { playerView: '1' } });
+    await ready;
     if (playerView === view) {
       view.webContents.send('player:view-init', params);
       view.webContents.focus();
     }
   } catch (error) {
-    if (playerView === view) closePlayerView();
+    // A newer channel selection owns the window; do not fall back to an older one.
+    if (playerView !== view) return;
+    closePlayerView();
     throw error;
   }
 }
@@ -912,6 +938,7 @@ function createWindow(): void {
       if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', rendererPage)) event.preventDefault();
     } catch { event.preventDefault(); }
   });
+  window.webContents.once('did-finish-load', scheduleWindowsPlayer);
   void window.loadFile(path.join(APP_ROOT, 'renderer', rendererPage));
   window.on('close', (event) => {
     if (quitConfirmed || isQuitting) return;
@@ -925,6 +952,8 @@ function createWindow(): void {
     void confirmQuit();
   });
   window.on('closed', () => {
+    if (preparePlayerTimer) clearTimeout(preparePlayerTimer);
+    windowsPlayer.clear();
     if (mainWindow === window) mainWindow = null;
     closePlayerView();
     clearWarmPiPTimer();
