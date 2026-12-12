@@ -55,8 +55,8 @@ export function settingsScreen(p?: { cat?: number; modal?: boolean; onClose?: ()
 
   function render(focusNav = false) {
     if (disposed) return
-    clear(nav)
-    nav.appendChild(glassSegments('Settings sections', String(current), cats.map((c, i) => [c.label, String(i), c.icon]), value => {
+    // Keep the lens mounted so it can travel from the previous selection.
+    if (!nav.firstChild) nav.appendChild(glassSegments('Settings sections', String(current), cats.map((c, i) => [c.label, String(i), c.icon]), value => {
       current = Number(value); if (p) p.cat = current; render(true)
     }))
     const c = cats[current] || cats[0]
