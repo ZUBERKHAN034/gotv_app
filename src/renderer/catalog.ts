@@ -75,7 +75,7 @@ export const Catalog = {
     const k = twinKey(f.name)
     return k.length >= 4 ? twinIdx.get(k) || null : null
   },
-  /** Same-name Free TV option used when a Jio stream cannot play. This is a playlist match, not a playback guarantee. */
+  /** Same-name GO TV option used when a Jio stream cannot play. This is a playlist match, not a playback guarantee. */
   freeTwinOf(jioId: string): Channel | null { return Free.shown.find((free) => this.twinOf(free.id) === jioId) || null },
 
   isFav(id: string) { return favs.has(id) },

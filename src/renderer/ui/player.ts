@@ -422,7 +422,7 @@ export function playerScreen(p: Params): Screen {
   }
   function announceFallback() {
     if (!pendingFallbackNotice || disposed || errorShown) return
-    notifications.show('Playing Free TV alternative', pendingFallbackNotice)
+    notifications.show('Playing GO TV alternative', pendingFallbackNotice)
     pendingFallbackNotice = ''
   }
 
@@ -458,13 +458,13 @@ export function playerScreen(p: Params): Screen {
       if (expectedGeneration !== gen || channels[index].id !== ch.id) { freeBackupStarting = false; return false }
       activeFreeBackup = true
       pendingFallbackNotice = `${Catalog.label(ch)} · The primary stream is unavailable.`
-      loading.textContent = 'Trying the Free TV backup…'
+      loading.textContent = 'Trying the GO TV backup…'
       video.style.display = ''
       engine.load(backup, resolved)
       freeFailureTimer = window.setTimeout(() => {
         if (expectedGeneration !== gen || !activeFreeBackup) return
         activeFreeBackup = false; freeBackupStarting = false
-        showError('Backup stream did not start', `${ch.name}'s alternate Free TV stream did not start.`)
+        showError('Backup stream did not start', `${ch.name}'s alternate GO TV stream did not start.`)
       }, 20_000)
       return true
     } catch {
@@ -514,7 +514,7 @@ export function playerScreen(p: Params): Screen {
       paused = true; updateSoundControls()
     } else if (metrics.state === 'error') {
       clearTimeout(jioFailureTimer)
-      if (!fallbackToFree(ch) && !errorShown) showError('Channel unavailable', `${ch.name}'s Jio stream failed, and no matching Free TV stream is available.`)
+      if (!fallbackToFree(ch) && !errorShown) showError('Channel unavailable', `${ch.name}'s Jio stream failed, and no matching GO TV stream is available.`)
     }
   })
 
@@ -532,7 +532,7 @@ export function playerScreen(p: Params): Screen {
     clearTimeout(freeFailureTimer)
     if (activeFreeBackup) {
       activeFreeBackup = false; freeBackupStarting = false
-      showError('Backup stream unavailable', `The alternate Free TV stream also failed (${String(msg).slice(0, 60)}).`)
+      showError('Backup stream unavailable', `The alternate GO TV stream also failed (${String(msg).slice(0, 60)}).`)
       return
     }
     ready.delete(channels[index].id)
@@ -540,7 +540,7 @@ export function playerScreen(p: Params): Screen {
     else {
       const ch = channels[index], g = gen
       void tryAvailableFallback(ch, g).then((switched) => {
-        if (!switched && g === gen) { Catalog.markBad(ch.id); showError('Playback error', `The stream stopped (${String(msg).slice(0, 60)}). No different Free TV stream was available.`) }
+        if (!switched && g === gen) { Catalog.markBad(ch.id); showError('Playback error', `The stream stopped (${String(msg).slice(0, 60)}). No different GO TV stream was available.`) }
       })
     }
   }
@@ -769,7 +769,7 @@ export function playerScreen(p: Params): Screen {
         jioFrame.src = playerUrl
         jioFailureTimer = window.setTimeout(() => {
           if (g !== gen || !embeddedPlayer || jioPlaying) return
-          if (!fallbackToFree(ch)) showError('Channel unavailable', `${ch.name}'s Jio stream did not start, and no matching Free TV stream is available.`)
+          if (!fallbackToFree(ch)) showError('Channel unavailable', `${ch.name}'s Jio stream did not start, and no matching GO TV stream is available.`)
         }, 60_000)
       } else {
         embeddedPlayer = false
@@ -782,7 +782,7 @@ export function playerScreen(p: Params): Screen {
           freeFailureTimer = window.setTimeout(() => {
             if (g !== gen || activeFreeBackup) return
             void tryAvailableFallback(ch, g).then((switched) => {
-              if (!switched && g === gen && !activeFreeBackup) showError('Channel unavailable', `${ch.name} did not start, and no different Free TV stream was available.`)
+              if (!switched && g === gen && !activeFreeBackup) showError('Channel unavailable', `${ch.name} did not start, and no different GO TV stream was available.`)
             })
           }, 25_000)
         }

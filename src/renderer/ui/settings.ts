@@ -35,9 +35,9 @@ export function settingsScreen(p?: { cat?: number; modal?: boolean; onClose?: ()
       { label: 'Open on startup', desc: 'Choose the page shown when the app opens.', value: startTab(), kind: 'select', options: navTabs().map(([label, name]) => [label, name]) },
       { label: 'Delete recently watched', desc: 'Delete history and remembered audio choices.', actionIcon: 'delete', destructive: true, act: () => dialog('Delete recently watched?', 'Delete your watch history and remembered audio choices? This cannot be undone.', 'Cancel', 'Delete', () => { Catalog.clearRecents(); Store.clearAudioPrefs(); render() }, true) },
     ] },
-    { label: 'Free TV', icon: 'list', intro: 'Public playlists and programme guides. No account needed.', rows: () => [
+    { label: 'GO TV', icon: 'tv', intro: 'Public playlists and programme guides. No account needed.', rows: () => [
       { label: 'Playlist source', desc: 'Choose a playlist provider or use a custom M3U link.', value: playlistName(), act: () => App.go('playlist', { sourceOnly: true }) },
-      { label: 'Programme guides', desc: 'Add XMLTV guide data for Free TV channels.', act: () => App.go('freeguide') },
+      { label: 'Programme guides', desc: 'Add XMLTV guide data for GO TV channels.', act: () => App.go('freeguide') },
     ] },
     { label: 'About', icon: 'info', intro: '', rows: () => [
       { label: 'App version', value: VERSION, kind: 'info' },

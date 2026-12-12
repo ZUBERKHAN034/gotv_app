@@ -46,7 +46,7 @@ export const Store = {
   get langs(): number[] { return get('langs').split(',').map(Number).filter((n) => n > 0) },
   get langsDone() { return get('langsDone') === '1' },
   setLangs(l: number[]) { set('langs', l.join(',')); set('langsDone', '1') },
-  /** Free TV language choices belong to the selected country, independent of Jio preferences. */
+  /** GO TV language choices belong to the selected country, independent of Jio preferences. */
   get freeLangs(): string[] { return this.json<string[]>('freeLangs.' + this.countryCode, []) },
   setFreeLangs(l: string[]) { this.putJson('freeLangs.' + this.countryCode, l) },
 

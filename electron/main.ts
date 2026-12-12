@@ -346,7 +346,7 @@ async function runFreeMiniPlayer(action: PictureInPictureAction, streamUrl?: str
     parkPiPWindow(freeMiniWindow, 'free');
     return { active: false };
   }
-  if (!streamUrl) return { active: false, error: 'Free TV stream is still opening.' };
+  if (!streamUrl) return { active: false, error: 'GO TV stream is still opening.' };
   if (jioMiniWindow && !jioMiniWindow.isDestroyed() && !jioMiniWindow.isVisible()) { clearWarmPiPTimer(); jioMiniWindow.close(); }
   const mainFrame = mainWindow!.webContents.mainFrame;
   const originalState = await mainFrame.executeJavaScript(`(() => {
@@ -355,7 +355,7 @@ async function runFreeMiniPlayer(action: PictureInPictureAction, streamUrl?: str
       ? { volume: video.volume, muted: video.muted, paused: video.paused }
       : null;
   })()`) as { volume: number; muted: boolean; paused: boolean } | null;
-  if (!originalState) return { active: false, error: 'Wait for the Free TV video to start.' };
+  if (!originalState) return { active: false, error: 'Wait for the GO TV video to start.' };
   if (freeMiniWindow && !freeMiniWindow.isDestroyed()) {
     if (freeMiniStreamUrl !== streamUrl) { clearWarmPiPTimer(); freeMiniWindow.close(); }
     else {
@@ -398,7 +398,7 @@ async function runFreeMiniPlayer(action: PictureInPictureAction, streamUrl?: str
       if (ready) break;
       await new Promise<void>((resolve) => setTimeout(resolve, 250));
     }
-    if (!ready || mini.isDestroyed()) throw new Error('Free TV stream did not start in the mini player.');
+    if (!ready || mini.isDestroyed()) throw new Error('GO TV stream did not start in the mini player.');
     if (originalState.paused) await mini.webContents.executeJavaScript('document.querySelector("video")?.pause()');
     mini.webContents.setAudioMuted(false);
     mainWindow!.webContents.setAudioMuted(true);
@@ -408,7 +408,7 @@ async function runFreeMiniPlayer(action: PictureInPictureAction, streamUrl?: str
   } catch (error) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setAudioMuted(false);
     if (!mini.isDestroyed()) mini.close();
-    return { active: false, error: error instanceof Error ? error.message : 'Could not open the Free TV mini player.' };
+    return { active: false, error: error instanceof Error ? error.message : 'Could not open the GO TV mini player.' };
   }
 }
 
@@ -1313,11 +1313,11 @@ ipcMain.handle('player:picture-in-picture', async (event, source: unknown, actio
   if (!trustedMainFrame(event) || !['free', 'jio'].includes(String(source)) || !['enter', 'exit', 'state'].includes(String(action)))
     throw new Error('Invalid Picture in Picture request');
   if (source === 'jio' && (typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId))) throw new Error('Invalid Jio channel');
-  if (source === 'free' && channelId !== undefined) throw new Error('Invalid Free TV request');
+  if (source === 'free' && channelId !== undefined) throw new Error('Invalid GO TV request');
   if (source === 'free' && action === 'enter') {
-    if (typeof streamUrl !== 'string' || streamUrl.length > 4096) throw new Error('Invalid Free TV stream');
+    if (typeof streamUrl !== 'string' || streamUrl.length > 4096) throw new Error('Invalid GO TV stream');
     try { if (!['http:', 'https:'].includes(new URL(streamUrl).protocol)) throw new Error(); }
-    catch { throw new Error('Invalid Free TV stream'); }
+    catch { throw new Error('Invalid GO TV stream'); }
   } else if (streamUrl !== undefined) throw new Error('Unexpected stream URL');
   if (playerView && event.sender === playerView.webContents) {
     if (action === 'state') return { active: pictureInPictureOwner?.source === source };

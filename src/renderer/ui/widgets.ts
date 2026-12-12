@@ -75,7 +75,7 @@ function observePoster(card: HTMLElement, channel: Channel) {
 }
 
 export const liveBadge = () => h('span', { class: 'live' }, 'LIVE')
-export const sourceBadge = (ch: Channel) => h('span', { class: 'source-badge ' + (ch.url ? 'free-source' : 'jio-source') }, ch.url ? 'Free TV' : 'Jio TV')
+export const sourceBadge = (ch: Channel) => h('span', { class: 'source-badge ' + (ch.url ? 'free-source' : 'jio-source') }, ch.url ? 'GO TV' : 'Jio TV')
 
 const premiumBadges = new WeakMap<HTMLElement, { channel: Channel; paint: () => void }>()
 const pendingPremiumBadges = new Set<HTMLElement>()
@@ -90,7 +90,7 @@ const premiumObserver = new IntersectionObserver((entries) => {
   }
 })
 
-/** Premium plan result plus the same Free TV match used by playback fallback. */
+/** Premium plan result plus the same GO TV match used by playback fallback. */
 export function premiumBadge(ch: Channel): HTMLElement {
   const badge = h('span', { class: 'premium-access', role: 'img' })
   const paint = () => {
@@ -100,11 +100,11 @@ export function premiumBadge(ch: Channel): HTMLElement {
       : freeMatch ? 'free-match'
       : entitlement === 'not-entitled' ? 'not-in-plan'
       : entitlement === 'unknown' ? 'unverified' : 'checking'
-    const label = state === 'on-plan' ? 'On plan' : state === 'free-match' ? 'Free TV match'
+    const label = state === 'on-plan' ? 'On plan' : state === 'free-match' ? 'GO TV match'
       : state === 'not-in-plan' ? 'Not on plan' : state === 'unverified' ? 'Unverified' : 'Checking plan'
     const detail = state === 'on-plan' ? 'Included in your Jio TV plan.'
-      : state === 'free-match' ? `${entitlement === 'not-entitled' ? 'Not in your Jio TV plan. ' : ''}A matching Free TV playlist entry exists; its stream may be offline.`
-      : state === 'not-in-plan' ? 'Not included in your Jio TV plan and no matching Free TV entry was found.'
+      : state === 'free-match' ? `${entitlement === 'not-entitled' ? 'Not in your Jio TV plan. ' : ''}A matching GO TV playlist entry exists; its stream may be offline.`
+      : state === 'not-in-plan' ? 'Not included in your Jio TV plan and no matching GO TV entry was found.'
       : state === 'unverified' ? 'Could not verify access to this premium Jio TV channel.'
       : 'Checking access to this premium Jio TV channel.'
     badge.className = 'premium-access premium-' + state
@@ -122,7 +122,7 @@ export function premiumBadge(ch: Channel): HTMLElement {
   return badge
 }
 
-/** Repaint visible badges when the Free TV playlist finishes loading. */
+/** Repaint visible badges when the GO TV playlist finishes loading. */
 export function refreshPremiumBadges(root: ParentNode): void {
   root.querySelectorAll<HTMLElement>('.premium-access, .channel-status').forEach((badge) => premiumBadges.get(badge)?.paint())
 }
@@ -132,7 +132,7 @@ export function channelStatus(ch: Channel, live = true): HTMLElement {
   const plan = h('span', { class: 'channel-plan', hidden: true }, icon('check', 12), 'On plan')
   const status = h('span', { class: 'channel-status' },
     live ? h('span', { class: 'channel-live' }, h('i', { 'aria-hidden': 'true' }), 'Live') : null,
-    h('span', { class: 'channel-source' }, ch.url ? 'Free TV' : 'Jio TV'), plan)
+    h('span', { class: 'channel-source' }, ch.url ? 'GO TV' : 'Jio TV'), plan)
   if (!ch.url && ch.premium) {
     const paint = () => { plan.hidden = PremiumAccess.cached(ch.id) !== 'entitled' }
     premiumBadges.set(status, { channel: ch, paint })

@@ -92,6 +92,7 @@
 // browser without view transitions: the caller turns the page as it did before.
 // COPY THIS FILE VERBATIM. MIT — https://github.com/bilalgursen/liquid-glass
 
+import { windowsSweep } from './windows-sweep'
 import { drawDom } from './dom-snapshot'
 import { clamp, getGlassEngine, surfaceColorOf } from './engine'
 import { GATHER, leanPage, warmLean, type PageLean } from './glass-gather'
@@ -1118,6 +1119,9 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
   const S = { ...SWEEP, ...tune }
   const from = own.from ?? S.from
   const given = own.colors !== undefined ? own.colors : S.colors
+  if (/Windows/.test(navigator.userAgent)) {
+    return windowsSweep({ work, change, colors: given, gather: S.gather, run: S.run })
+  }
   // A slide may have the page leaning already: that lean is this sweep's from here on.
   const taken = pulled
   pulled = null
@@ -1526,7 +1530,7 @@ export function sweepFrom(control: Element, from: SweepFrom = SWEEP.from): Pick<
  * stops it. `pullPage` calls it, `SWEEP.warm` ms after it is called itself (0: never).
  */
 export function warmSweep(control?: Element, from: SweepFrom = SWEEP.from): () => void {
-  if (typeof window === 'undefined') return () => {}
+  if (typeof window === 'undefined' || /Windows/.test(navigator.userAgent)) return () => {}
   let timer = 0
   let idle = 0
   let stopped = false

@@ -12,7 +12,7 @@ export function loginScreen(params?: { returnTo?: Name; modal?: boolean; onCance
   let busy = false
   let disposed = false
   const destination = params?.returnTo || 'home'
-  const destinationLabel = ({ home: 'Home', freetv: 'Free TV', hd: 'HD', guide: 'Guide', favs: 'Favourites', search: 'Search', settings: 'Settings' } as Partial<Record<Name, string>>)[destination] || 'Home'
+  const destinationLabel = ({ home: 'Home', freetv: 'GO TV', hd: 'HD', guide: 'Guide', favs: 'Favourites', search: 'Search', settings: 'Settings' } as Partial<Record<Name, string>>)[destination] || 'Home'
   const goBack = () => params?.onCancel ? params.onCancel() : App.go(destination)
   const phoneField = glassTextInput({ type: 'tel', inputMode: 'numeric', autoComplete: 'tel-national', maxLength: 10, start: '+91', placeholder: 'Mobile number', 'aria-label': '10-digit Jio mobile number', inputClassName: 'desktop-login-input' })
   const otpField = glassTextInput({ type: 'text', inputMode: 'numeric', autoComplete: 'one-time-code', maxLength: 8, placeholder: 'SMS code', 'aria-label': 'One-time code', inputClassName: 'desktop-login-input' })

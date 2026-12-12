@@ -254,7 +254,7 @@ export function glassAccountFooter(initial: SidebarAccount, actions: { connect: 
     const guest = state.guest || !state.inIndia || !state.connected
     const name = state.displayName || state.name || state.phone || 'Jio TV account'
     const guestName = state.displayName || 'Guest Mode'
-    const caption = guest ? 'Browse Free TV' : 'Browse Jio TV + Free TV'
+    const caption = guest ? 'Browse GO TV' : 'Browse Jio TV + GO TV'
     const identity = <>{avatar(guest)}<span className="account-copy"><strong>{guest ? guestName : name}</strong><small className="account-access">{caption}</small></span></>
     view.render(!state.inIndia ? <div className="sidebar-account guest-only">{identity}</div> :
       <GlassPopover tempo="quick">
@@ -262,10 +262,10 @@ export function glassAccountFooter(initial: SidebarAccount, actions: { connect: 
         <GlassPopoverContent over="edge" side="top" align="start" sideOffset={8} className="account-popover">
           <GlassPopoverTitle>Switch Account</GlassPopoverTitle>
           {state.connected ? <GlassPopoverClose className={'account-option' + (!guest ? ' selected' : '')} onClick={actions.account}>
-            {avatar()}<span className="account-copy"><strong>{name}</strong><small className="account-access">Browse Jio TV + Free TV</small></span>{!guest && symbol('check')}
+            {avatar()}<span className="account-copy"><strong>{name}</strong><small className="account-access">Browse Jio TV + GO TV</small></span>{!guest && symbol('check')}
           </GlassPopoverClose> : <GlassPopoverClose className="account-option" onClick={actions.connect}>{avatar()}<span className="account-copy"><strong>Sign in to Jio TV</strong><small>Use your mobile number</small></span></GlassPopoverClose>}
           <GlassPopoverClose className={'account-option' + (guest ? ' selected' : '')} onClick={actions.guest}>
-            {avatar(true)}<span className="account-copy"><strong>{guestName}</strong><small>Browse Free TV</small></span>{guest && symbol('check')}
+            {avatar(true)}<span className="account-copy"><strong>{guestName}</strong><small>Browse GO TV</small></span>{guest && symbol('check')}
           </GlassPopoverClose>
           {state.connected && !guest && <><div className="account-divider" />
             <GlassPopoverClose className="account-command account-signout" onClick={actions.signOut}>{symbol('logout')}Sign Out</GlassPopoverClose></>}

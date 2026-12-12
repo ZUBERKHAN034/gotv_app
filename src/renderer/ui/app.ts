@@ -241,7 +241,7 @@ export interface Header { el: HTMLElement; update(): void; firstFocus: HTMLEleme
 /** The header tabs this viewer has, in their saved order. Free-only mode has no Jio channels or guide. */
 export function navTabs(): Array<[string, Name]> {
   const jio = Store.loggedIn && Store.jioAvailable
-  const items: Array<[string, Name]> = [['Home', 'home'], ['Jio TV', 'jiotv'], ['Free TV', 'freetv'], ['HD', 'hd'], ['Guide', 'guide'], ['Favourites', 'favs']]
+  const items: Array<[string, Name]> = [['Home', 'home'], ['Jio TV', 'jiotv'], ['GO TV', 'freetv'], ['HD', 'hd'], ['Guide', 'guide'], ['Favourites', 'favs']]
   return Order.arrange(items.filter((i) => jio || i[1] !== 'jiotv'), 'tabs', (i) => i[1])
 }
 
@@ -260,13 +260,13 @@ function categoryDescription(): string {
 
 export function makeHeader(active: Name): Header {
   const inIndia = Store.jioAvailable
-  const symbols: Partial<Record<Name, string>> = { home: 'home', jiotv: 'play', freetv: 'list', hd: 'aspect', guide: 'guide', favs: 'starO', search: 'search' }
+  const symbols: Partial<Record<Name, string>> = { home: 'home', jiotv: 'play', freetv: 'tv', hd: 'aspect', guide: 'guide', favs: 'starO', search: 'search' }
   const nav = glassNavigation([{ label: 'Search', name: 'search', icon: 'search' }, ...navTabs().map(([label, name]) => ({ label, name, icon: symbols[name] || 'list' }))], active, name => { if (name !== active) App.go(name as Name) })
   const categoryChoice = categoryDescription()
   const category = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose home categories. Current: ${categoryChoice}`, 'data-tooltip': `Choose categories · ${categoryChoice}`, onclick: () => App.go('language', { first: false, categories: true, returnTo: active }) }, icon('categories', 24))
   const languageChoice = languageDescription()
   const language = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose channel languages. Current: ${languageChoice}`, 'data-tooltip': `Choose languages · ${languageChoice}`, onclick: () => App.go('language', { first: false, returnTo: active }) }, icon('language', 24))
-  const country = h('div', { class: 'circle header-country header-shortcut', f: true, 'aria-label': `Choose country for Free TV. Current: ${countryName(Store.countryCode)}`, 'data-tooltip': `Choose country · ${countryName(Store.countryCode)}`, onclick: () => App.go('playlist', { returnTo: active }) }, icon('globe', 24))
+  const country = h('div', { class: 'circle header-country header-shortcut', f: true, 'aria-label': `Choose country for GO TV. Current: ${countryName(Store.countryCode)}`, 'data-tooltip': `Choose country · ${countryName(Store.countryCode)}`, onclick: () => App.go('playlist', { returnTo: active }) }, icon('globe', 24))
   const profileState = () => ({ ...Store.json<{ phone?: string; name?: string; photo?: string }>('jioProfile', {}),
     displayName: Store.displayName, inIndia, connected: Store.jioConnected, guest: !Store.loggedIn })
   const changeMode = async (guest: boolean) => {
@@ -278,7 +278,7 @@ export function makeHeader(active: Name): Header {
   const account = glassAccountFooter(profileState(), {
     connect: () => App.go('login', { returnTo: active }),
     account: () => changeMode(false), guest: () => changeMode(true),
-    signOut: () => dialog('Sign out of Jio TV?', 'You can keep watching Free TV in Guest Mode.', 'Cancel', 'Sign Out', () => { void signOut() }, true),
+    signOut: () => dialog('Sign out of Jio TV?', 'You can keep watching GO TV in Guest Mode.', 'Cancel', 'Sign Out', () => { void signOut() }, true),
   })
   async function signOut() {
     try {
@@ -412,7 +412,7 @@ function splash(next: () => void) {
     window.setTimeout(change, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260)
   }
   if (!ready) {
-    // A slow or unavailable Jio service must not hold up Free TV or Settings.
+    // A slow or unavailable Jio service must not hold up GO TV or Settings.
     removeServiceListener = window.goTvDesktop.onServiceState((state) => {
       if (state.running || state.error) { ready = true; finish() }
     })
