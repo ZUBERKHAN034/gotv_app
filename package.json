@@ -1,6 +1,7 @@
 {
   "name": "go-tv-desktop",
-  "version": "2.1.0",
+  "version": "2.1.1",
+  "goTvFreshStartId": "onboarding-2-1-1",
   "license": "MIT",
   "repository": {
     "type": "git",

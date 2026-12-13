@@ -48,7 +48,9 @@ export function installWindowsChrome(api = window.goTvDesktop): () => void {
   function focusOut() { queueMicrotask(() => { if (!disposed) leave() }) }
   function state(value: { available: boolean; fullscreen: boolean }) {
     if (disposed) return
-    enabled = value.available && value.fullscreen
+    const next = value.available && value.fullscreen
+    if (next === enabled) return
+    enabled = next
     host.hidden = !enabled
     hide()
   }
@@ -63,6 +65,12 @@ export function installWindowsChrome(api = window.goTvDesktop): () => void {
       event.preventDefault(); event.stopPropagation(); hide()
     }
   }
+  function pointerMove(event: PointerEvent) {
+    if (!enabled || event.pointerType === 'touch') return
+    if (event.clientY <= 10 || (event.clientY <= 38 && event.clientX >= window.innerWidth - 160)) show()
+    else if (event.clientY > 38 && host.classList.contains('is-visible') && !hideTimer) leave()
+  }
+  function refreshState() { void api.getWindowChrome().then(state).catch(() => {}) }
   edge.addEventListener('pointerenter', show)
   edge.addEventListener('pointerdown', show)
   edge.addEventListener('pointerleave', leave)
@@ -74,15 +82,20 @@ export function installWindowsChrome(api = window.goTvDesktop): () => void {
   bar.addEventListener('keydown', event => event.stopPropagation())
   bar.addEventListener('keyup', event => event.stopPropagation())
   document.addEventListener('keydown', keydown, true)
+  document.addEventListener('pointermove', pointerMove, { passive: true, capture: true })
   window.addEventListener('blur', hide)
+  window.addEventListener('focus', refreshState)
   const unsubscribe = api.onWindowChrome(value => { receivedState = true; state(value) })
   document.body.appendChild(host)
   hide()
   void api.getWindowChrome().then(value => { if (!receivedState) state(value) }).catch(() => {})
+  void api.whenWindowShown().then(refreshState).catch(() => {})
   return () => {
     disposed = true; cancelHide(); unsubscribe()
     document.removeEventListener('keydown', keydown, true)
+    document.removeEventListener('pointermove', pointerMove, true)
     window.removeEventListener('blur', hide)
+    window.removeEventListener('focus', refreshState)
     host.remove()
   }
 }

@@ -10,6 +10,9 @@ export const Platform = {
   },
   init(): void {
     if (/Macintosh|Mac OS X/.test(navigator.userAgent)) document.documentElement.classList.add('mac-titlebar')
+    // Deferred renderer modules run before DOMContentLoaded. Do not depend on
+    // the preload's DOMContentLoaded callback to enable Windows window controls.
+    if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('windows-desktop')
   },
   exit(): void { window.close() },
 }
