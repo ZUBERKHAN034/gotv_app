@@ -929,29 +929,57 @@ html.desktop-ui .gci .channel-status { font-size: 9px; margin-top: 4px; gap: 6px
   html.desktop-ui .channel-browser-scroll { padding-left: var(--edge); }
 }
 
-/* An unavailable subscription remains part of the main player. */
-.screen.player.subscription-required { background: #111214; }
-.screen.player .player-subscription { position: absolute; inset: 76px 24px 230px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 16px; }
-.player-subscription-symbol { color: #a1a1a6; margin-bottom: 4px; }
-.screen.player .player-subscription h2 { margin: 0; font-size: clamp(24px, 2.5vw, 34px); font-weight: 600; letter-spacing: -.025em; }
-.screen.player .player-subscription p { margin: 0 0 12px; color: #a1a1a6; font-size: 16px; line-height: 1.5; }
-.screen.player.subscription-required .hud .info { bottom: 136px; }
-.screen.player.subscription-required .hud .ptitle,
-.screen.player.subscription-required .hud .pmeta,
-.screen.player.subscription-required .hud .tip,
-.screen.player.subscription-required .ptime { display: none; }
-.screen.player.subscription-required .hud .grad { backdrop-filter: none; background: linear-gradient(transparent, #0b0c0e); }
-.screen.player.subscription-required .player-volume,
-.screen.player.subscription-required .player-transport { opacity: .3; }
-.screen.player.subscription-required .player-tools button:disabled { opacity: .3; cursor: default; }
+/* Unavailable streams keep the channel and controls in the main player. */
+.screen.player.player-unavailable { background: #111214; }
+.screen.player .player-subscription,
+.screen.player .player-error {
+  position: absolute; inset: 76px 24px 230px; display: grid;
+  place-items: center; overflow-y: auto; padding: 12px;
+}
+.screen.player.player-unavailable .hud .info { bottom: 136px; }
+.screen.player.player-unavailable .hud .ptitle,
+.screen.player.player-unavailable .hud .pmeta,
+.screen.player.player-unavailable .hud .tip,
+.screen.player.player-unavailable .ptime { display: none; }
+.screen.player.player-unavailable .hud .grad { backdrop-filter: none; background: linear-gradient(transparent, #0b0c0e); }
+.screen.player.player-unavailable .player-volume,
+.screen.player.player-unavailable .player-transport { opacity: .3; }
+.screen.player.player-unavailable .player-tools button:disabled { opacity: .3; cursor: default; }
 .player-toast-region { width: min(360px, calc(100vw - 48px)); font-size: 14px; }
 .single-view-pip .player-toast-region { display: none !important; }
-@media (max-height: 600px) {
-  .screen.player .player-subscription { inset: 56px 24px 190px; gap: 10px; }
-  .screen.player .player-subscription-symbol { display: none; }
-}
 
-html.desktop-ui .screen.player .player-subscription .v2-kit-primary { background-color: #f1f1f3; color: #18181b; }
+/* One unboxed message style for playback errors, access and PiP. */
+html.desktop-ui .screen.player .pip-active-screen {
+  inset: 0; width: 100%; height: 100%; padding: 80px 24px;
+  box-sizing: border-box; display: grid; grid-template-columns: minmax(0,1fr); place-items: center; overflow-y: auto;
+  background: #101113;
+}
+.screen.player .player-notice-card {
+  box-sizing: border-box; width: min(100%, 640px); min-width: 0;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+}
+.screen.player .player-notice-symbol {
+  display: grid; place-items: center; flex: none; color: #a1a1a6; margin-bottom: 28px;
+}
+html.desktop-ui .screen.player .player-notice-card h2 {
+  margin: 0; font-size: clamp(24px,2.4vw,34px); line-height: 1.2; font-weight: 600; letter-spacing: -.025em;
+}
+html.desktop-ui .screen.player .player-notice-card p {
+  width: auto; max-width: 560px; margin: 20px 0 0; color: #a1a1a6;
+  font-size: 16px; line-height: 1.55; white-space: normal; overflow-wrap: anywhere;
+}
+.screen.player .player-notice-actions {
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 30px; max-width: 100%;
+}
+.screen.player .player-notice-actions .v2-kit-action { min-height: 44px; font-size: 14px; }
+html.desktop-ui .screen.player .player-notice-card .v2-kit-primary { background-color: #f1f1f3; color: #18181b; }
+@media (max-height: 650px) {
+  .screen.player .player-subscription,
+  .screen.player .player-error { inset: 54px 16px 170px; }
+  .screen.player .player-notice-symbol { margin-bottom: 16px; }
+  .screen.player .player-notice-actions { margin-top: 20px; }
+  html.desktop-ui .screen.player .player-notice-card p { margin-top: 12px; }
+}
 
 /* The onboarding panels keep their layout; only the scene behind them moves. */
 html.desktop-ui .screen.onboarding-art { isolation: isolate; background: #101113 !important; }

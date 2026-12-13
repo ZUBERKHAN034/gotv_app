@@ -39,7 +39,7 @@ export function playerScreen(p: Params): Screen {
   let aspectFullscreen = false
   let fullscreenGeneration = 0
   let fullscreenUpdate: Promise<unknown> = Promise.resolve()
-  let panelOpen = false, errorShown = false, subscriptionRequired = false
+  let panelOpen = false, errorShown = false
   let volume = 1, muted = false, paused = false
   let suppressPointerRevealUntil = 0
   let pipActive = false, pipLeaving = false, pipBusy = false, pipStopping = false
@@ -132,27 +132,30 @@ export function playerScreen(p: Params): Screen {
 
   // ---- panel + error
   let optionMenu: 'Quality' | 'Audio' = 'Quality'
-  const errTitle = h('h2'), errMsg = h('p')
-  const retryB = h('div', { class: 'btn', f: true, onclick: () => { hideError(); retries = 0; attemptedFreeBackups.clear(); tune(index) } }, 'Try again')
-  const errCard = h('div', { class: 'errcard hide' }, h('div', { class: 'wi' }, icon('warning', 56)), errTitle, errMsg,
-    h('div', { class: 'bs' }, retryB, glassAction('Back', () => leave(), { icon: 'left' }).el))
-  const notifications = glassNotifications()
-  const browseChannels = glassAction('Browse other channels', () => {
+  const browse = () => {
     if (p.from) leave()
     else App.go(p.list === 'favs' ? 'favs' : p.list === 'hd' ? 'hd' : p.list === 'free' || channels[index].url ? 'freetv' : 'jiotv')
-  }, { primary: true })
+  }
+  const noticeCard = (symbol: string, title: HTMLElement, message: HTMLElement, actions: HTMLElement[]) =>
+    h('div', { class: 'player-notice-card' },
+      h('div', { class: 'player-notice-symbol', 'aria-hidden': 'true' }, icon(symbol, 36)),
+      title, message, h('div', { class: 'player-notice-actions' }, ...actions))
+  const errTitle = h('h2', { id: 'player-error-title' }), errMsg = h('p')
+  const retryControl = glassAction('Try again', () => { hideError(); retries = 0; attemptedFreeBackups.clear(); void tune(index) }, { primary: true })
+  const retryB = retryControl.button
+  const errCard = h('section', { class: 'player-error hide', role: 'status', 'aria-labelledby': 'player-error-title' },
+    noticeCard('warning', errTitle, errMsg, [retryControl.el, glassAction('Browse other channels', browse).el]))
+  const notifications = glassNotifications()
+  const browseChannels = glassAction('Browse other channels', browse, { primary: true })
   const subscriptionNotice = h('section', { class: 'player-subscription hide', role: 'status', 'aria-labelledby': 'subscription-title' },
-    h('div', { class: 'player-subscription-symbol', 'aria-hidden': 'true' }, icon('lock', 36)),
-    h('h2', { id: 'subscription-title' }, 'Subscription required'),
-    h('p', null, 'This channel isn’t included in your Jio plan.'),
-    browseChannels.el)
-  hud.appendChild(subscriptionNotice)
+    noticeCard('lock', h('h2', { id: 'subscription-title' }, 'Subscription required'),
+      h('p', null, 'This channel isn’t included in your Jio plan.'), [browseChannels.el]))
+  hud.append(subscriptionNotice, errCard)
   const loading = h('div', { style: { position: 'absolute', right: '96px', top: '70px', fontSize: '22px', color: 'var(--text2)' } })
   const pipCover = h('div', { class: 'pip-active-screen hide' },
-    h('div', { class: 'pip-active-card' },
-      icon('pip', 40),
-      h('h2', null, 'Playing in Picture in Picture'),
-      h('div', { class: 'btn', f: true, onclick: () => { void exitPiP() } }, 'Exit')))
+    noticeCard('pip', h('h2', null, 'Playing in Picture in Picture'),
+      h('p', null, 'Your channel is playing in the floating player.'),
+      [glassAction('Return to player', () => { void exitPiP() }, { primary: true }).el]))
 
   const miniPlayIcon = '<path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"/>'
   const miniPauseIcon = '<path d="M8 5v14M16 5v14" stroke-width="4"/>'
@@ -189,7 +192,7 @@ export function playerScreen(p: Params): Screen {
   miniControls.addEventListener('focusin', revealMiniControls)
   miniControls.addEventListener('focusout', onMiniFocusOut)
 
-  const el = h('div', { class: 'screen player' }, video, jioFrame, hud, loading, errCard, notifications.el, pipCover, miniDragRegion, miniControls)
+  const el = h('div', { class: 'screen player' }, video, jioFrame, hud, loading, notifications.el, pipCover, miniDragRegion, miniControls)
 
   function updatePiPButton() {
     if (movablePlayerView) {
@@ -200,9 +203,9 @@ export function playerScreen(p: Params): Screen {
     pipControl.setLabel(pipActive ? 'Exit' : 'PiP')
     pipCover.classList.toggle('hide', !pipActive || movablePlayerView)
     pipB.setAttribute('aria-label', pipActive ? 'Exit Picture in Picture' : 'Enter Picture in Picture')
-    pipControl.setDisabled(subscriptionRequired)
-    pipB.setAttribute('aria-disabled', subscriptionRequired || pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)) ? 'true' : 'false')
-    pipB.classList.toggle('disabled', subscriptionRequired || pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)))
+    pipControl.setDisabled(errorShown)
+    pipB.setAttribute('aria-disabled', errorShown || pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)) ? 'true' : 'false')
+    pipB.classList.toggle('disabled', errorShown || pipBusy || (!pipActive && (embeddedPlayer ? !jioPlaying : video.readyState < 2)))
   }
 
   const currentPiPSource = () => embeddedPlayer ? 'jio' as const : 'free' as const
@@ -402,7 +405,7 @@ export function playerScreen(p: Params): Screen {
   el.addEventListener('pointerdown', (event) => {
     if (panelOpen || errorShown) return
     const target = event.target
-    if (target instanceof Element && target.closest('.btn, .panel, .errcard, input, select, button')) return
+    if (target instanceof Element && target.closest('.btn, .panel, .player-error, input, select, button')) return
     if (hudOn()) {
       suppressPointerRevealUntil = Date.now() + 300
       clearTimeout(hideTimer)
@@ -411,7 +414,7 @@ export function playerScreen(p: Params): Screen {
   })
   el.addEventListener('dblclick', (event) => {
     if (panelOpen || errorShown) return
-    if (event.target instanceof Element && event.target.closest('.btn, .panel, .errcard, input, select, button')) return
+    if (event.target instanceof Element && event.target.closest('.btn, .panel, .player-error, input, select, button')) return
     event.preventDefault()
     toggleAspect()
   })
@@ -464,7 +467,7 @@ export function playerScreen(p: Params): Screen {
       freeFailureTimer = window.setTimeout(() => {
         if (expectedGeneration !== gen || !activeFreeBackup) return
         activeFreeBackup = false; freeBackupStarting = false
-        showError('Backup stream did not start', `${ch.name}'s alternate Go TV stream did not start.`)
+        showError('Channel unavailable', 'The backup stream couldn’t start. Try again in a moment.')
       }, 20_000)
       return true
     } catch {
@@ -514,7 +517,7 @@ export function playerScreen(p: Params): Screen {
       paused = true; updateSoundControls()
     } else if (metrics.state === 'error') {
       clearTimeout(jioFailureTimer)
-      if (!fallbackToFree(ch) && !errorShown) showError('Channel unavailable', `${ch.name}'s Jio stream failed, and no matching Go TV stream is available.`)
+      if (!fallbackToFree(ch) && !errorShown) showError('Channel unavailable', 'We couldn’t connect to this channel. Try again or choose another channel.')
     }
   })
 
@@ -532,7 +535,7 @@ export function playerScreen(p: Params): Screen {
     clearTimeout(freeFailureTimer)
     if (activeFreeBackup) {
       activeFreeBackup = false; freeBackupStarting = false
-      showError('Backup stream unavailable', `The alternate Go TV stream also failed (${String(msg).slice(0, 60)}).`)
+      showError('Channel unavailable', 'The backup stream is unavailable. Try again or choose another channel.')
       return
     }
     ready.delete(channels[index].id)
@@ -540,7 +543,7 @@ export function playerScreen(p: Params): Screen {
     else {
       const ch = channels[index], g = gen
       void tryAvailableFallback(ch, g).then((switched) => {
-        if (!switched && g === gen) { Catalog.markBad(ch.id); showError('Playback error', `The stream stopped (${String(msg).slice(0, 60)}). No different Go TV stream was available.`) }
+        if (!switched && g === gen) { Catalog.markBad(ch.id); showError('Playback interrupted', 'This stream stopped playing. Try again or choose another channel.') }
       })
     }
   }
@@ -572,7 +575,7 @@ export function playerScreen(p: Params): Screen {
     favControl.setLabel(fav ? 'Favourited' : 'Favourite')
     favControl.setIcon(fav ? 'star' : 'starO')
     star.style.display = fav ? '' : 'none'
-    if (subscriptionRequired) audControl.setDisabled(true)
+    if (errorShown) audControl.setDisabled(true)
     else if (!embeddedPlayer) audControl.setDisabled(engine.audios().length === 0)
     aspControl.setLabel(ASPECTS[aspect][1])
     ;(guideB as HTMLElement).style.display = ''
@@ -660,11 +663,11 @@ export function playerScreen(p: Params): Screen {
   }
 
   function setSubscriptionRequired(required: boolean) {
-    subscriptionRequired = required
     el.classList.toggle('subscription-required', required)
+    el.classList.toggle('player-unavailable', errorShown)
     subscriptionNotice.classList.toggle('hide', !required)
-    for (const control of [playControl, muteControl, qualControl, aspControl, pipControl]) control.setDisabled(required)
-    volumeSlider.setDisabled(required)
+    for (const control of [playControl, muteControl, qualControl, aspControl, pipControl]) control.setDisabled(errorShown)
+    volumeSlider.setDisabled(errorShown)
     audControl.setDisabled(true)
   }
   function stopForNotice() {
@@ -689,7 +692,9 @@ export function playerScreen(p: Params): Screen {
   }
   function showError(t: string, m: string) {
     stopForNotice()
-    errTitle.textContent = t; errMsg.textContent = m; errCard.classList.remove('hide'); hud.classList.add('hide')
+    setSubscriptionRequired(false)
+    errTitle.textContent = t; errMsg.textContent = m; errCard.classList.remove('hide')
+    reveal(true)
     setFocus(retryB)
   }
   function hideError() {
@@ -769,7 +774,7 @@ export function playerScreen(p: Params): Screen {
         jioFrame.src = playerUrl
         jioFailureTimer = window.setTimeout(() => {
           if (g !== gen || !embeddedPlayer || jioPlaying) return
-          if (!fallbackToFree(ch)) showError('Channel unavailable', `${ch.name}'s Jio stream did not start, and no matching Go TV stream is available.`)
+          if (!fallbackToFree(ch)) showError('Channel unavailable', 'We couldn’t connect to this channel. Try again in a moment.')
         }, 60_000)
       } else {
         embeddedPlayer = false
@@ -782,7 +787,7 @@ export function playerScreen(p: Params): Screen {
           freeFailureTimer = window.setTimeout(() => {
             if (g !== gen || activeFreeBackup) return
             void tryAvailableFallback(ch, g).then((switched) => {
-              if (!switched && g === gen && !activeFreeBackup) showError('Channel unavailable', `${ch.name} did not start, and no different Go TV stream was available.`)
+              if (!switched && g === gen && !activeFreeBackup) showError('Channel unavailable', 'We couldn’t connect to this channel. Try again in a moment.')
             })
           }, 25_000)
         }
@@ -793,9 +798,10 @@ export function playerScreen(p: Params): Screen {
       if (g !== gen || accessDenied || disposed) return
       if (await tryAvailableFallback(ch, g)) return
       const msg = String((e as Error).message || '')
-      showError('Channel unavailable', (ch.url ? `${ch.name} can't be played right now. Free streams go offline often, so try another channel.`
-        : msg.indexOf('419') >= 0 ? 'Your Jio session has expired. Sign out and sign in again from Settings.'
-        : `${ch.name} can't be played right now. It may not be part of your plan, or the broadcaster is off air.`) + '\n(' + msg.slice(0, 90) + ')')
+      showError(msg.includes('419') && !ch.url ? 'Sign in again' : 'Channel unavailable',
+        msg.includes('419') && !ch.url
+          ? 'Your Jio session has expired. Sign in again from the account menu.'
+          : 'This channel can’t be played right now. Try again or choose another channel.')
     }
   }
   /** Warms the next/previous Jio channel so a channel change doesn't wait on two round trips. */
