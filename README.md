@@ -2,7 +2,7 @@
   <img src="build/go-tv-icon.png" width="88" alt="GO TV app icon">
 </p>
 <h1 align="center">GO TV</h1>
-<p align="center">Live TV from public playlists, with optional Jio TV access in India.</p>
+<p align="center">Live TV from around the world, all in one place.</p>
 <p align="center">
   <a href="https://github.com/ZUBERKHAN034/gotv_app/releases/latest"><strong>Download the latest release</strong></a>
   · <a href="#getting-started">Getting started</a>
@@ -13,7 +13,10 @@
 > [!IMPORTANT]
 > **Independent project.** GO TV is not affiliated with, endorsed by, or sponsored by Jio TV, Jio, or their parent or affiliated companies. Their names and trademarks belong to their respective owners. Jio TV access requires your own account with access to the channels you want to watch.
 
-An open-source live TV player for macOS, Windows, and Linux. Browse public channels, save favourites, and explore programme guides. Jio TV sign-in is available in India.
+An open-source live TV player for macOS, Windows, and Linux.
+
+- **Go TV:** Public live channels from around the world, all in one place.
+- **Jio TV — India exclusive:** Sign in with your own Jio account to watch channels included in your plan.
 
 ## Screenshots
 
@@ -54,7 +57,7 @@ Get the current **2.1.1** release from the [download page](https://github.com/ZU
 
 1. Open GO TV and complete the on-screen setup. Your country is detected using IPinfo and your public IP address, and you can change it during setup. If detection fails, India is preselected.
 2. Choose a channel in **Go TV** and start watching.
-3. For Jio TV in India, sign in from the sidebar account menu.
+3. **Jio TV (India only):** Sign in from the sidebar account menu.
 
 ## What GO TV includes
 
