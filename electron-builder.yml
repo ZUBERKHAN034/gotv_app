@@ -7,6 +7,7 @@ directories:
 files:
   - dist/**
   - renderer/app.js
+  - renderer/launch-snapshot-worker.js
   - renderer/index.html
   - renderer/free-pip.html
   - renderer/free-pip.js

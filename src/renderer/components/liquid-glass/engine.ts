@@ -1,3 +1,5 @@
+import { reportGraphics } from './graphics-status'
+
 // Liquid Glass engine — one shared WebGL2 context that draws every glass surface on the
 // page and copies each result into the surface's own 2D <canvas>, so a page full of
 // glass never hits the browser's WebGL context limit.
@@ -278,6 +280,8 @@ export type GlassEngine = {
   remove: (view: GlassView) => void
   /** Schedule a frame (call after changing state the springs read). */
   wake: () => void
+  /** Hold surface work during a native launch reveal; external motion drivers keep running. */
+  pauseSurfaces: () => () => void
   /**
    * Hands the engine a motion that resizes or moves glass from outside it (a spring on a host's
    * height, written to the DOM). `step` is called at the start of every frame, before any glass
@@ -1666,7 +1670,9 @@ void main() {
 function createEngine(): GlassEngine | null {
   const glCanvas = document.createElement('canvas')
   const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false })
-  if (!gl) return null
+  if (!gl) { reportGraphics('engine', 'WebGL2 unavailable'); return null }
+  const debug = gl.getExtension('WEBGL_debug_renderer_info')
+  reportGraphics('renderer', String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))
   const compile = (type: number, src: string) => {
     const s = gl.createShader(type)
     if (!s) return null
@@ -1677,7 +1683,11 @@ function createEngine(): GlassEngine | null {
   const vs = compile(gl.VERTEX_SHADER, VERTEX)
   const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT)
   const program = gl.createProgram()
-  if (!vs || !fs || !program) return null
+  if (!vs || !fs || !program) {
+    reportGraphics('engine', 'Shader allocation failed')
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return null
+  }
   gl.attachShader(program, vs)
   gl.attachShader(program, fs)
   gl.linkProgram(program)
@@ -1685,8 +1695,15 @@ function createEngine(): GlassEngine | null {
   // the GPU, and a program that linked has answered it.
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     for (const s of [vs, fs]) if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn('[liquid-glass] shader failed to compile', gl.getShaderInfoLog(s))
+    const reason = gl.getProgramInfoLog(program) || [vs, fs].map(s => gl.getShaderInfoLog(s)).filter(Boolean).join('; ') || 'Unknown shader link error'
+    reportGraphics('engine', `Shader link failed: ${reason}`)
+    console.warn('[liquid-glass] program failed to link', reason)
+    gl.deleteProgram(program)
+    gl.deleteShader(vs); gl.deleteShader(fs)
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
     return null
   }
+  reportGraphics('engine', 'WebGL2 ready')
   gl.useProgram(program)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
@@ -3079,6 +3096,7 @@ function createEngine(): GlassEngine | null {
 
   let raf = 0
   let last = 0
+  let surfacePauses = 0
   const frame = (now: number) => {
     raf = 0
     if (dead) return
@@ -3094,7 +3112,17 @@ function createEngine(): GlassEngine | null {
     let running = pointer.mix !== target
     busy = ranLast || running
     // Motion from outside the engine first: the glass it moves is measured and drawn after it, on this frame.
-    if (stepDrivers(dt)) running = busy = true
+    const driven = stepDrivers(dt)
+    if (driven) running = busy = true
+    if (surfacePauses) {
+      // The launch wave uses drive(), but hidden Home/welcome glass must not
+      // step, capture or repaint over the native snapshot while it moves.
+      // Leave dirty/repaint/around/cohesion flags intact for the eventual redraw.
+      busy = ranLast = driven
+      if (driven) wake()
+      else if (!raf) last = 0
+      return
+    }
     // Buttons melt into each other (COHESION): they are drawn after the rest, once every one has
     // been measured, so each melts into the others as they are on this frame.
     const melting = COHESION.on
@@ -3199,6 +3227,15 @@ function createEngine(): GlassEngine | null {
   const invalidateAll = () => {
     for (const v of views) v.dirty = true
     wake()
+  }
+  const pauseSurfaces = () => {
+    surfacePauses++
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      if (--surfacePauses === 0) invalidateAll()
+    }
   }
 
   // A box that scrolls within a rim's reach changes what that rim mirrors, under the glass or
@@ -3475,6 +3512,7 @@ function createEngine(): GlassEngine | null {
   // A radial bend scales with the viewport.
   window.addEventListener('resize', invalidateAll, { passive: true })
   glCanvas.addEventListener('webglcontextlost', () => {
+    reportGraphics('engine', 'Context lost; rebuilding on next use')
     dead = true
     for (const v of views) {
       v.lost()
@@ -3534,6 +3572,7 @@ function createEngine(): GlassEngine | null {
       gl.deleteTexture(p.front.tex)
     },
     wake,
+    pauseSurfaces,
     light: (v, how) => {
       // (Not asked whether it takes presses: a button that has just finished its action takes none, and is the one this is for.)
       if (v.button === true || how?.press) flash(v, undefined, undefined, undefined, how?.on, how?.press === true && v.button !== true, how?.brief)
@@ -3551,10 +3590,19 @@ function createEngine(): GlassEngine | null {
 }
 
 let engine: GlassEngine | null | undefined
+let attempts = 0, retryAfter = 0
 
 /** The shared engine (created on first use, client only). `null` = no WebGL2: use the CSS look. */
 export function getGlassEngine(): GlassEngine | null {
   if (typeof window === 'undefined') return null
-  if (engine === undefined) engine = createEngine()
+  // Windows can reject the first context during GPU startup. Retry at most twice,
+  // shared by every control, rather than caching a transient failure forever.
+  const retry = engine === null && /Windows/.test(navigator.userAgent) && attempts < 3 && Date.now() >= retryAfter
+  if (engine === undefined || retry) {
+    attempts++
+    retryAfter = Date.now() + 2000
+    try { engine = createEngine() }
+    catch (error) { reportGraphics('engine', `Initialisation failed: ${String(error)}`); engine = null }
+  }
   return engine
 }

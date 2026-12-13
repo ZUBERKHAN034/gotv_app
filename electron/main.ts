@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DesktopChannel, DesktopProgram, DesktopRuntime, JioPlayerAction, JioPlayerState, PictureInPictureAction, PictureInPictureResult, PictureInPictureSource, PlayerMediaDetails, PlayerMetrics } from '../shared/contracts';
+import type { DesktopChannel, DesktopProgram, DesktopRuntime, JioPlayerAction, JioPlayerState, LaunchFrame, PictureInPictureAction, PictureInPictureResult, PictureInPictureSource, PlayerMediaDetails, PlayerMetrics } from '../shared/contracts';
 import { JioTVGoService } from './services/jiotv-go';
 import { FreeEpgService } from './services/free-epg';
 import { createEntitlementChecker } from './services/premium-entitlement';
@@ -34,6 +34,8 @@ const isLicensePath = (url: string): boolean => {
   return /\/live\/key\//.test(pathname) || pathname === '/drm';
 };
 let mainWindow: BrowserWindow | null = null;
+// App-level fullscreen survives player aspect changes and player teardown.
+let windowsImmersive = process.platform === 'win32';
 let playerView: WebContentsView | null = null;
 let startupComplete = false;
 const playerAudioPreferences = new Map<string, string[]>();
@@ -252,6 +254,7 @@ function createPlayerRenderer(): { view: WebContentsView; ready: Promise<void> }
     nodeIntegration: false, sandbox: true, backgroundThrottling: false,
   } });
   view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  installWindowsFullscreenKey(view.webContents);
   view.webContents.on('did-frame-finish-load', inspectPlayerFrame);
   view.webContents.on('will-navigate', (event, target) => {
     try { if (fileURLToPath(target) !== path.join(APP_ROOT, 'renderer', 'index.html')) event.preventDefault(); }
@@ -289,6 +292,7 @@ async function openPlayerView(params: unknown): Promise<void> {
     await ready;
     if (playerView === view) {
       view.webContents.send('player:view-init', params);
+      publishWindowChrome();
       view.webContents.focus();
     }
   } catch (error) {
@@ -315,6 +319,7 @@ function movePlayerViewToPiP(source: PictureInPictureSource, channelId?: string)
   });
   mini.on('closed', () => { if (pictureInPictureOwner && playerView === view) closePlayerView(); });
   pictureInPictureOwner = { source, channelId };
+  publishWindowChrome();
   if (source === 'free') freeMiniWindow = mini;
   else jioMiniWindow = mini;
   mini.showInactive();
@@ -330,6 +335,7 @@ function returnPlayerViewFromPiP(mini: BrowserWindow): void {
   mainWindow.contentView.addChildView(playerView);
   sizePlayerView();
   if (owner) playerView.webContents.send('player:picture-in-picture-closed', owner);
+  publishWindowChrome();
   mini.close();
   freeMiniWindow = null;
   jioMiniWindow = null;
@@ -891,14 +897,22 @@ function createWindow(): void {
   }
 
   const rendererPage = !app.isPackaged && process.argv.includes('--v2-probe') ? 'v2-probe.html' : 'index.html';
+  // AppKit constrains oversized windows when show() orders them front. Choose
+  // final bounds now, so the first compositor frame uses the same center.
+  const workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const launchWidth = Math.min(1600, workArea.width);
+  const launchHeight = Math.min(1000, workArea.height);
   const window = new BrowserWindow({
     title: 'GO TV',
     titleBarStyle: process.platform === 'darwin' ? 'hidden' : 'default',
     autoHideMenuBar: true,
-    width: 1600,
-    height: 1000,
-    minWidth: 1100,
-    minHeight: 700,
+    fullscreen: process.platform === 'win32',
+    x: workArea.x + Math.round((workArea.width - launchWidth) / 2),
+    y: workArea.y + Math.round((workArea.height - launchHeight) / 2),
+    width: launchWidth,
+    height: launchHeight,
+    minWidth: Math.min(1100, workArea.width),
+    minHeight: Math.min(700, workArea.height),
     backgroundColor: '#090b0f',
     show: false,
     webPreferences: {
@@ -912,6 +926,13 @@ function createWindow(): void {
   if (process.platform !== 'darwin') window.setMenu(null);
   window.setMenuBarVisibility(false);
   mainWindow = window;
+  windowsImmersive = process.platform === 'win32';
+  installWindowsFullscreenKey(window.webContents);
+  if (process.platform === 'win32') {
+    window.on('enter-full-screen', publishWindowChrome);
+    window.on('leave-full-screen', () => { windowsImmersive = false; publishWindowChrome(); });
+    window.on('restore', publishWindowChrome);
+  }
   const showWindow = () => {
     if (mainWindow === window && !window.isDestroyed()) window.show();
   };
@@ -945,7 +966,7 @@ function createWindow(): void {
     event.preventDefault();
     if (playerView && !pictureInPictureOwner) {
       closePlayerView();
-      if (window.isFullScreen()) window.setFullScreen(false);
+      if (window.isFullScreen() && !windowsImmersive) window.setFullScreen(false);
       window.webContents.focus();
       return;
     }
@@ -1052,6 +1073,7 @@ function runtimeInfo(): DesktopRuntime {
   platform: process.platform,
   architecture: process.arch,
   serviceOrigin: SERVICE_ORIGIN,
+  graphics: { ...app.getGPUFeatureStatus() },
   service: jioTVService.getStatus(),
   cdm: cdmState,
   };
@@ -1103,6 +1125,53 @@ function epochMilliseconds(value: unknown): number {
 }
 
 ipcMain.handle('desktop:runtime', runtimeInfo);
+const launchFrameCaptures = new Map<number, Promise<LaunchFrame | null>>();
+ipcMain.handle('desktop:capture-launch-frame', (event): Promise<LaunchFrame | null> => {
+  const window = mainWindow;
+  const sender = event.sender;
+  const frame = event.senderFrame;
+  const available = () => !!window && mainWindow === window && !window.isDestroyed()
+    && window.isVisible() && !window.isMinimized() && !sender.isDestroyed()
+    && sender === window.webContents && frame === sender.mainFrame;
+  if (!available()) return Promise.resolve(null);
+  const pending = launchFrameCaptures.get(sender.id);
+  if (pending) return pending;
+  const capture = (async (): Promise<LaunchFrame | null> => {
+    try {
+      // Chromium captures the compositor output asynchronously, including glass,
+      // filters and text. Avoid PNG compression and preserve the native Retina
+      // representation; the renderer worker handles channel conversion.
+      const image = await sender.capturePage();
+      if (!available() || image.isEmpty() || os.endianness() !== 'LE') return null;
+      const scales = image.getScaleFactors().filter(value => Number.isFinite(value) && value > 0);
+      if (!scales.length) return null;
+      const scaleFactor = Math.max(...scales);
+      const { width, height } = image.getSize(scaleFactor);
+      // Bound the IPC allocation to 64MB without blurring normal Retina frames.
+      if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0
+        || width > 4096 || height > 4096 || width * height > 16_000_000) return null;
+      // Electron ToBitmap reads tightly packed N32Premul. Chromium desktop's
+      // little-endian Skia configuration stores these bytes as B, G, R, A.
+      const pixels = image.toBitmap({ scaleFactor });
+      if (pixels.byteLength !== width * height * 4) return null;
+      return { width, height, pixels, format: 'bgra8' };
+    } catch { return null; }
+  })();
+  launchFrameCaptures.set(sender.id, capture);
+  void capture.finally(() => {
+    if (launchFrameCaptures.get(sender.id) === capture) launchFrameCaptures.delete(sender.id);
+  });
+  return capture;
+});
+ipcMain.handle('desktop:window-shown', (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window || window.isVisible()) return;
+  return new Promise<void>(resolve => {
+    const done = () => { window.removeListener('show', done); window.removeListener('closed', done); resolve(); };
+    window.once('show', done);
+    window.once('closed', done);
+  });
+});
 function trustedMainFrame(event: Electron.IpcMainInvokeEvent): boolean {
   return !!mainWindow && (
     (event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame)
@@ -1471,6 +1540,44 @@ ipcMain.handle('desktop:jio-logout', async () => {
   if (!response.ok && (response.status < 300 || response.status >= 400)) throw new Error('Could not disconnect the account. Try again.');
 });
 
+function windowChromeState(sender: Electron.WebContents): { available: boolean; fullscreen: boolean } {
+  return {
+    available: process.platform === 'win32' && !!mainWindow && !mainWindow.isDestroyed()
+      && (sender === mainWindow.webContents || (sender === playerView?.webContents && !pictureInPictureOwner)),
+    fullscreen: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen(),
+  };
+}
+
+function publishWindowChrome(): void {
+  if (process.platform !== 'win32') return;
+  for (const contents of [mainWindow?.webContents, playerView?.webContents]) {
+    if (contents && !contents.isDestroyed()) contents.send('desktop:window-chrome', windowChromeState(contents));
+  }
+}
+
+function installWindowsFullscreenKey(contents: Electron.WebContents): void {
+  if (process.platform !== 'win32') return;
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key !== 'F11' || input.isAutoRepeat || !windowChromeState(contents).available) return;
+    event.preventDefault();
+    windowsImmersive = !mainWindow!.isFullScreen();
+    void setMainFullScreen(windowsImmersive);
+  });
+}
+
+ipcMain.handle('desktop:window-chrome', (event) => {
+  // A prepared player can query before it is attached; it gets no controls yet.
+  if (!trustedMainFrame(event)) return { available: false, fullscreen: false };
+  return windowChromeState(event.sender);
+});
+ipcMain.handle('desktop:window-action', async (event, action: unknown) => {
+  if (!trustedMainFrame(event) || !windowChromeState(event.sender).available
+    || !['minimize', 'restore', 'close'].includes(String(action))) throw new Error('Invalid window action');
+  if (action === 'minimize') mainWindow!.minimize();
+  else if (action === 'restore') { windowsImmersive = false; await setMainFullScreen(false); }
+  else await confirmQuit();
+});
+
 async function setMainFullScreen(enabled: boolean): Promise<boolean> {
   const window = mainWindow;
   if (!window || window.isDestroyed()) return false;
@@ -1495,13 +1602,15 @@ async function setMainFullScreen(enabled: boolean): Promise<boolean> {
   });
   return enabled;
 }
-ipcMain.handle('desktop:toggle-fullscreen', () => {
+ipcMain.handle('desktop:toggle-fullscreen', (event) => {
+  if (!trustedMainFrame(event)) throw new Error('Invalid full-screen request');
   if (!mainWindow) return false;
+  if (process.platform === 'win32') windowsImmersive = !mainWindow.isFullScreen();
   return setMainFullScreen(!mainWindow.isFullScreen());
 });
 ipcMain.handle('desktop:set-fullscreen', (event, enabled: unknown) => {
   if (!trustedMainFrame(event) || typeof enabled !== 'boolean') throw new Error('Invalid full-screen request');
-  return setMainFullScreen(enabled);
+  return setMainFullScreen(enabled || windowsImmersive);
 });
 
 app.whenReady().then(() => {

@@ -27,3 +27,7 @@ they do not include Apple TV promotional posters or imply Apple affiliation.
 ## Onboarding channel logos
 
 Channel names and logos identify their respective broadcasters and remain the property of their owners. Bundled logo source URLs are recorded in `renderer/onboarding-channels/sources.json`. Their decorative appearance does not indicate channel availability or subscription entitlement.
+
+## Jio TV service icon
+
+The Jio TV sidebar icon uses the television/play glyph from the service logo linked from [Jio's official JioTV page](https://www.jio.com/apps/jiotv/), downloaded from [Jio's asset CDN](https://jep-asset.akamaized.net/jio/svg/logo/jiotv-n.svg). The red circular background is omitted, the glyph follows the app's accent colour, and the view box is adjusted for sidebar sizing. It identifies the optional Jio TV service; the logo remains the property of its owner and is not covered by this application's MIT license.

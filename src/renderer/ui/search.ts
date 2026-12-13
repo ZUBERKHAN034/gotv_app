@@ -9,19 +9,27 @@ import { App, makeHeader, menu, type Screen } from './app'
 import { channelCard, langName, refreshPremiumBadges } from './widgets'
 import { categoryArtwork } from './category-artwork'
 
+interface SearchParams {
+  query?: string
+  category?: string
+  scrollTop?: number
+}
+
 /** Search uses the same library rail as Home, with artwork-led category browsing. */
-export function searchScreen(): Screen {
+export function searchScreen(params: SearchParams = {}): Screen {
   const header = makeHeader('search')
-  let category = '', browseSignature = ''
+  let category = params.category || '', browseSignature = ''
+  let pendingScroll = params.scrollTop
   const field = glassTextInput({ type: 'search', size: 'md', material: 'tinted', autoComplete: 'off', spellCheck: false,
+    defaultValue: params.query || '',
     placeholder: 'Channels, programmes and more', 'aria-label': 'Search channels', clearLabel: 'Clear search',
-  }, () => { category = ''; update() })
+  }, () => { pendingScroll = undefined; category = ''; update() })
   const input = field.input
   const recentRow = h('div', { class: 'desktop-search-recents' })
   const recentSection = h('div', { class: 'desktop-search-recent-section' },
     h('div', { class: 'desktop-search-label' }, 'Recent searches'), recentRow)
   const heading = h('h1', { class: 'desktop-search-heading' }, 'Browse')
-  const back = glassAction('Back', () => { category = ''; update() }, { icon: 'left', className: 'search-browse-back' }).el
+  const back = glassAction('Back', () => { pendingScroll = undefined; category = ''; update() }, { icon: 'left', className: 'search-browse-back' }).el
   back.classList.add('search-toolbar-back')
   const none = h('div', { class: 'desktop-search-empty', role: 'status' })
   const grid = h('div', { class: 'gridin search-grid' })
@@ -35,9 +43,12 @@ export function searchScreen(): Screen {
   function open(c: Channel) {
     const query = input.value.trim()
     if (query) Store.put('queries', [query].concat(recentQueries().filter(q => q !== query)).slice(0, 5).join('|'))
-    App.go('player', { id: c.id, from: { name: 'search' } })
+    App.go('player', { id: c.id, from: { name: 'search', params: {
+      query: input.value, category, scrollTop: results.scrollTop,
+    } } })
   }
   function update() {
+    const scrollTop = pendingScroll ?? results.scrollTop
     const query = input.value.trim(), q = query.toLowerCase(), rows = groups()
     const isBrowse = !q && !category
     const pool = Catalog.playableChannels().concat(Free.shown)
@@ -54,7 +65,7 @@ export function searchScreen(): Screen {
         const art = categoryArtwork(row.name)
         const tile = h('button', { class: 'search-category', type: 'button', f: true,
           style: { background: art.dark },
-          onclick: () => { category = row.name; update(); results.scrollTop = 0 } },
+          onclick: () => { pendingScroll = undefined; category = row.name; update(); results.scrollTop = 0 } },
           h('img', { class: 'search-category-image', src: art.src, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }),
           h('span', { class: 'search-category-label' }, row.name))
         tile.style.setProperty('--poster-light', art.light)
@@ -73,15 +84,20 @@ export function searchScreen(): Screen {
     const recents = recentQueries()
     recentSection.hidden = !isBrowse || recents.length === 0
     recents.forEach(q => recentRow.appendChild(h('button', { class: 'desktop-search-chip', type: 'button', f: true,
-      onclick: () => { field.setValue(q); category = ''; update(); input.focus() } }, q)))
+      onclick: () => { pendingScroll = undefined; field.setValue(q); category = ''; update(); input.focus() } }, q)))
+    // Keep the return position until asynchronously loaded channels are available.
+    if (isBrowse || hits.length) {
+      results.scrollTop = scrollTop
+      pendingScroll = undefined
+    }
   }
   input.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && (input.value || category)) { field.setValue(''); category = ''; update(); event.stopPropagation() }
+    if (event.key === 'Escape' && (input.value || category)) { pendingScroll = undefined; field.setValue(''); category = ''; update(); event.stopPropagation() }
   })
   return {
     el,
-    mount() { Catalog.onChange = () => { header.update(); update() }; Catalog.start(false); update(); input.focus() },
+    mount() { Catalog.onChange = () => { header.update(); update() }; Catalog.start(false); update(); input.focus({ preventScroll: true }) },
     unmount() { Catalog.onChange = null },
-    onBack() { if (category || input.value) { category = ''; field.setValue(''); update() } else App.go('home'); return true },
+    onBack() { if (category || input.value) { pendingScroll = undefined; category = ''; field.setValue(''); update() } else App.go('home'); return true },
   }
 }

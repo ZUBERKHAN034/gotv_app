@@ -15,6 +15,7 @@ import { playlistScreen } from './ui/playlist'
 import { searchScreen } from './ui/search'
 import { settingsScreen } from './ui/settings'
 import { diagnosticsScreen } from './ui/diagnostics'
+import { installWindowsChrome } from './ui/windows-chrome'
 
 App.register('login', loginScreen)
 App.register('language', languageScreen)
@@ -26,7 +27,7 @@ App.register('guide', guideScreen)
 App.register('freeguide', freeGuideScreen)
 App.register('favs', favouritesScreen)
 App.register('rename', renameScreen)
-App.register('search', () => searchScreen())
+App.register('search', params => searchScreen(params))
 App.register('settings', settingsScreen)
 App.register('diagnostics', diagnosticsScreen)
 App.register('playlist', playlistScreen)
@@ -42,6 +43,8 @@ import { logoBox } from './ui/widgets'
 ;(window as any).__v = { Api, Catalog, Free, logoBox, resolve, App } // debugging hook (used by the emulator test scripts)
 
 Platform.init()
+const disposeWindowsChrome = installWindowsChrome()
+window.addEventListener('unload', disposeWindowsChrome, { once: true })
 if (new URLSearchParams(location.search).has('playerView')) {
   window.goTvDesktop.onPlayerViewInit((value) => {
     try {

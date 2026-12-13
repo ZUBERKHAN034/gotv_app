@@ -1,6 +1,8 @@
 import { onboardingArtwork } from './onboarding-artwork'
+import { installSidebarToggle } from './sidebar'
 import { LAUNCH_SWEEP } from './launch-transition'
-import { sweepFrom, sweepPage, warmSweep } from '../components/liquid-glass/glass-sweep'
+import { captureLaunchSnapshot } from './launch-snapshot'
+import { prepareSweepReveal, sweepFrom, sweepPage, warmStartupSweep } from '../components/liquid-glass/glass-sweep'
 import { Order } from './reorder'
 import { Catalog } from '../catalog'
 import { Free } from '../free'
@@ -45,28 +47,6 @@ function playerHost(): HTMLElement {
   let host = document.getElementById('player-host')
   if (!host) { host = h('div', { id: 'player-host' }); document.body.appendChild(host) }
   return host
-}
-
-function installSidebarToggle(screen: HTMLElement, sidebar: HTMLElement) {
-  let hidden = Store.str('sidebarHidden') === '1'
-  sidebar.id = 'library-sidebar'
-  const control = glassAction('Hide sidebar', () => {
-    hidden = !hidden
-    Store.put('sidebarHidden', hidden ? '1' : '0')
-    control.button.focus({ preventScroll: true })
-    setFocus(control.button)
-    paint()
-  }, { icon: 'sidebar', iconOnly: true, className: 'round sidebar-toggle' })
-  control.button.setAttribute('aria-controls', sidebar.id)
-  function paint() {
-    screen.classList.toggle('sidebar-hidden', hidden)
-    sidebar.inert = hidden
-    sidebar.setAttribute('aria-hidden', String(hidden))
-    control.setLabel(hidden ? 'Show sidebar' : 'Hide sidebar')
-    control.button.setAttribute('aria-expanded', String(!hidden))
-  }
-  screen.appendChild(control.el)
-  paint()
 }
 
 export const App = {
@@ -159,7 +139,9 @@ export const App = {
       for (const child of Array.from(s.el.childNodes)) if (child !== sidebar) workspace.appendChild(child)
       s.el.classList.add('v2-shell')
       s.el.appendChild(workspace)
-      installSidebarToggle(s.el, sidebar)
+      const disposeSidebar = installSidebarToggle(s.el, sidebar)
+      const unmount = s.unmount
+      s.unmount = () => { disposeSidebar(); unmount?.() }
     }
     this.screen = s
     if (name === 'player') {
@@ -241,7 +223,7 @@ export interface Header { el: HTMLElement; update(): void; firstFocus: HTMLEleme
 /** The header tabs this viewer has, in their saved order. Free-only mode has no Jio channels or guide. */
 export function navTabs(): Array<[string, Name]> {
   const jio = Store.loggedIn && Store.jioAvailable
-  const items: Array<[string, Name]> = [['Home', 'home'], ['Jio TV', 'jiotv'], ['GO TV', 'freetv'], ['HD', 'hd'], ['Guide', 'guide'], ['Favourites', 'favs']]
+  const items: Array<[string, Name]> = [['Home', 'home'], ['Jio TV', 'jiotv'], ['Go TV', 'freetv'], ['HD', 'hd'], ['Guide', 'guide'], ['Favourites', 'favs']]
   return Order.arrange(items.filter((i) => jio || i[1] !== 'jiotv'), 'tabs', (i) => i[1])
 }
 
@@ -260,13 +242,13 @@ function categoryDescription(): string {
 
 export function makeHeader(active: Name): Header {
   const inIndia = Store.jioAvailable
-  const symbols: Partial<Record<Name, string>> = { home: 'home', jiotv: 'play', freetv: 'tv', hd: 'aspect', guide: 'guide', favs: 'starO', search: 'search' }
+  const symbols: Partial<Record<Name, string>> = { home: 'home', jiotv: 'jiotv', freetv: 'tv', hd: 'aspect', guide: 'guide', favs: 'starO', search: 'search' }
   const nav = glassNavigation([{ label: 'Search', name: 'search', icon: 'search' }, ...navTabs().map(([label, name]) => ({ label, name, icon: symbols[name] || 'list' }))], active, name => { if (name !== active) App.go(name as Name) })
   const categoryChoice = categoryDescription()
   const category = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose home categories. Current: ${categoryChoice}`, 'data-tooltip': `Choose categories · ${categoryChoice}`, onclick: () => App.go('language', { first: false, categories: true, returnTo: active }) }, icon('categories', 24))
   const languageChoice = languageDescription()
   const language = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose channel languages. Current: ${languageChoice}`, 'data-tooltip': `Choose languages · ${languageChoice}`, onclick: () => App.go('language', { first: false, returnTo: active }) }, icon('language', 24))
-  const country = h('div', { class: 'circle header-country header-shortcut', f: true, 'aria-label': `Choose country for GO TV. Current: ${countryName(Store.countryCode)}`, 'data-tooltip': `Choose country · ${countryName(Store.countryCode)}`, onclick: () => App.go('playlist', { returnTo: active }) }, icon('globe', 24))
+  const country = h('div', { class: 'circle header-country header-shortcut', f: true, 'aria-label': `Choose country for Go TV. Current: ${countryName(Store.countryCode)}`, 'data-tooltip': `Choose country · ${countryName(Store.countryCode)}`, onclick: () => App.go('playlist', { returnTo: active }) }, icon('globe', 24))
   const profileState = () => ({ ...Store.json<{ phone?: string; name?: string; photo?: string }>('jioProfile', {}),
     displayName: Store.displayName, inIndia, connected: Store.jioConnected, guest: !Store.loggedIn })
   const changeMode = async (guest: boolean) => {
@@ -278,7 +260,7 @@ export function makeHeader(active: Name): Header {
   const account = glassAccountFooter(profileState(), {
     connect: () => App.go('login', { returnTo: active }),
     account: () => changeMode(false), guest: () => changeMode(true),
-    signOut: () => dialog('Sign out of Jio TV?', 'You can keep watching GO TV in Guest Mode.', 'Cancel', 'Sign Out', () => { void signOut() }, true),
+    signOut: () => dialog('Sign out of Jio TV?', 'You can keep watching Go TV in Guest Mode.', 'Cancel', 'Sign Out', () => { void signOut() }, true),
   })
   async function signOut() {
     try {
@@ -383,33 +365,85 @@ function splash(next: () => void) {
   const returning = Store.langsDone
   const greetingName = returning ? Store.displayName.trim().split(/\s+/)[0] : Store.displayName
   const status = glassLaunchStatus(returning, greetingName)
-  const sweep = { ...LAUNCH_SWEEP, colors: Store.loggedIn && Store.jioAvailable
+  const sweep = { ...LAUNCH_SWEEP, tune: { ...LAUNCH_SWEEP.tune, snapshotPixels: 16_000_000 }, colors: Store.loggedIn && Store.jioAvailable
     ? ['#651a1c', '#d8302f', '#ff675c', '#ffd6d0'] : LAUNCH_SWEEP.colors }
   const launch = h('div', { class: 'splash go-splash' }, artwork.el, status)
-  host.appendChild(launch)
+  // Keep the welcome layer independent of the app host. The destination can
+  // mount and settle behind it before any part of the sweep starts moving.
+  launch.style.position = 'fixed'
+  launch.style.zIndex = '2147482000'
+  launch.setAttribute('data-launch-preparing', '')
+  document.body.appendChild(launch)
+  let prepared = false
+  const prepare = () => {
+    if (prepared || !returning) return
+    prepared = true
+    host.inert = true
+    host.setAttribute('data-glass-skip', '')
+    next()
+  }
   let painted = false
+  let graphicsReady = !returning
+  let snapshot: ImageBitmap | null = null
+  let preparedWidth = 0, preparedHeight = 0
   let shownLongEnough = false
   let ready = !Store.loggedIn || !Store.jioAvailable
   let finished = false
+  let capturing = false
   let deadline = 0
   let removeServiceListener: (() => void) | null = null
-  let stopWarming = () => {}
   const finish = () => {
-    if (finished || !painted || !shownLongEnough || !ready) return
+    if (finished || !painted || !shownLongEnough || !ready || !graphicsReady) return
+    // Keep welcome moving during preparation and service startup. Freeze only
+    // for the final compositor capture immediately before the bend takes over.
+    if (returning && !capturing) {
+      capturing = true
+      // Catalogue results may have replaced the initial loading view since
+      // warmup. Refresh just the incoming texture before capturing welcome.
+      try {
+        prepareSweepReveal(host, sweep.from, sweep.tune, false)
+        preparedWidth = innerWidth; preparedHeight = innerHeight
+      } catch { /* A failed refresh can still use the prepared destination. */ }
+      void captureLaunchSnapshot(launch).then(image => { snapshot = image; reveal() })
+      return
+    }
+    if (!returning) reveal()
+  }
+  const reveal = () => {
+    if (finished) return
     finished = true
     window.clearTimeout(deadline)
     removeServiceListener?.()
-    stopWarming()
-    const message = status.querySelector('p')
-    if (message) message.textContent = returning ? 'Let’s watch.' : 'Let’s get started.'
+    if (!returning) {
+      const message = status.querySelector('p')
+      if (message) message.textContent = 'Let’s get started.'
+    }
     let changed = false
-    const change = () => { if (changed) return; changed = true; artwork.dispose(); next() }
+    const complete = () => {
+      host.inert = false
+      host.removeAttribute('data-glass-skip')
+      if (prepared) focusFirst(App.name === 'home' ? '[data-watch]' : undefined)
+    }
+    const change = () => {
+      if (changed) return
+      changed = true
+      snapshot?.close(); snapshot = null
+      artwork.dispose()
+      if (!prepared) next()
+    }
     try {
-      if (returning && sweepPage({ ...sweepFrom(status, sweep.from), ...sweep, under: null,
-        work: Promise.resolve(), change })) return
+      if (prepared && (preparedWidth !== innerWidth || preparedHeight !== innerHeight)) {
+        snapshot?.close(); snapshot = null
+        prepareSweepReveal(host, sweep.from, sweep.tune)
+      }
+      if (returning && sweepPage({ ...sweepFrom(status, sweep.from), ...sweep,
+        // The native capture includes the whole panel: bend it as one scene,
+        // rather than exposing duplicate edges around a separately scaled panel.
+        ...(snapshot ? { keep: undefined, snapshot } : {}), under: null, cover: launch,
+        work: Promise.resolve(), change, complete })) return
     } catch { /* A graphics failure must never prevent the app from opening. */ }
     launch.classList.add('is-leaving')
-    window.setTimeout(change, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260)
+    window.setTimeout(() => { launch.remove(); change(); complete() }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260)
   }
   if (!ready) {
     // A slow or unavailable Jio service must not hold up GO TV or Settings.
@@ -420,10 +454,30 @@ function splash(next: () => void) {
       if (runtime.service.running || runtime.service.error) { ready = true; finish() }
     }).catch(() => { ready = true; finish() })
   }
-  window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+  const startVisibleSplash = () => window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
     painted = true
-    if (returning) stopWarming = warmSweep(status, sweep.from)
+    // Cached catalogue parsing and Home mounting now happen after welcome paint.
+    // Their network requests overlap shader compilation and native capture.
+    if (returning) Catalog.start(false)
+    prepare()
+    if (returning) {
+      const warming = warmStartupSweep()
+      window.setTimeout(async () => {
+        const message = status.querySelector('p')
+        if (message) message.textContent = 'Let’s watch.'
+        await warming
+        try {
+          prepareSweepReveal(host, sweep.from, sweep.tune)
+          preparedWidth = innerWidth; preparedHeight = innerHeight
+        } catch { /* The regular sweep can still prepare its own textures. */ }
+        graphicsReady = true
+        finish()
+      }, 400)
+    }
     window.setTimeout(() => { shownLongEnough = true; finish() }, 1_450)
     if (!ready) deadline = window.setTimeout(() => { ready = true; finish() }, 2_000)
   }))
+  // Both platforms settle their native window before the two paint frames
+  // above start the welcome clock and prepare viewport-sized textures.
+  void window.goTvDesktop.whenWindowShown().then(startVisibleSplash, startVisibleSplash)
 }

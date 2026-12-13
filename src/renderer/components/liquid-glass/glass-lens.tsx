@@ -30,8 +30,9 @@
 //   data-glass-traveling  — paint the selected label as unselected, so it reads under clear glass
 // Without WebGL2 or with reduced motion the highlight simply jumps. COPY VERBATIM. MIT.
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
+import { fallbackLens } from './fallback-lens'
 import { drawAround } from './dom-snapshot'
 import { GlassStyles } from './glass-layer'
 import { SPRINGS, clamp, getGlassEngine, lerp, stepSpring, surfaceColorOf, type GlassView, type Rgb, type Spring } from './engine'
@@ -165,6 +166,8 @@ export type GlassLensProps = {
 }
 
 export function GlassLens({ value, orientation, disabled = false }: GlassLensProps) {
+  const [revision, rebuild] = useState(0)
+  const failures = useRef(0)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const syncRef = useRef<((slide: boolean) => void) | null>(null)
 
@@ -173,7 +176,16 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     const root = canvas?.parentElement
     const ctx = canvas?.getContext('2d')
     const engine = disabled ? null : getGlassEngine()
-    if (!canvas || !root || !ctx || !engine) return
+    if (!canvas || !root || !ctx) return
+    if (!engine) {
+      if (disabled || !/Windows/.test(navigator.userAgent)) return
+      const fallback = fallbackLens(root)
+      syncRef.current = fallback.sync
+      // Rebind an already-mounted tab bar after transient GPU startup failures.
+      const retry = failures.current++ < 2 ? window.setTimeout(() => rebuild(n => n + 1), 2100) : 0
+      return () => { window.clearTimeout(retry); fallback.dispose(); syncRef.current = null }
+    }
+    failures.current = 0
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
 
     let target: Box | null = null
@@ -432,6 +444,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
         root.dataset.glassTraveling = ''
       },
       lost: () => {
+        if (/Windows/.test(navigator.userAgent)) rebuild(n => n + 1)
         clearTimeout(holdTimer)
         clearTimeout(graceTimer)
         pressed = false
@@ -643,7 +656,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       delete root.dataset.glassMoving
       delete root.dataset.glassTraveling
     }
-  }, [disabled, orientation])
+  }, [disabled, orientation, revision])
 
   useEffect(() => {
     syncRef.current?.(true)

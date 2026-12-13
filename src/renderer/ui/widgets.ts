@@ -1,3 +1,4 @@
+import { channelAccess } from '../channel-access'
 import { h, icon } from '../dom'
 import { Catalog, Epg } from '../catalog'
 import { enableCardPreview } from './card-preview'
@@ -75,7 +76,7 @@ function observePoster(card: HTMLElement, channel: Channel) {
 }
 
 export const liveBadge = () => h('span', { class: 'live' }, 'LIVE')
-export const sourceBadge = (ch: Channel) => h('span', { class: 'source-badge ' + (ch.url ? 'free-source' : 'jio-source') }, ch.url ? 'GO TV' : 'Jio TV')
+export const sourceBadge = (ch: Channel) => h('span', { class: 'source-badge ' + (ch.url ? 'free-source' : 'jio-source') }, ch.url ? 'Go TV' : 'Jio TV')
 
 const premiumBadges = new WeakMap<HTMLElement, { channel: Channel; paint: () => void }>()
 const pendingPremiumBadges = new Set<HTMLElement>()
@@ -90,28 +91,22 @@ const premiumObserver = new IntersectionObserver((entries) => {
   }
 })
 
-/** Premium plan result plus the same GO TV match used by playback fallback. */
-export function premiumBadge(ch: Channel): HTMLElement {
-  const badge = h('span', { class: 'premium-access', role: 'img' })
-  const paint = () => {
-    const entitlement = PremiumAccess.cached(ch.id)
-    const freeMatch = !!Catalog.freeTwinOf(ch.id)
-    const state = entitlement === 'entitled' ? 'on-plan'
-      : freeMatch ? 'free-match'
-      : entitlement === 'not-entitled' ? 'not-in-plan'
-      : entitlement === 'unknown' ? 'unverified' : 'checking'
-    const label = state === 'on-plan' ? 'On plan' : state === 'free-match' ? 'GO TV match'
-      : state === 'not-in-plan' ? 'Not on plan' : state === 'unverified' ? 'Unverified' : 'Checking plan'
-    const detail = state === 'on-plan' ? 'Included in your Jio TV plan.'
-      : state === 'free-match' ? `${entitlement === 'not-entitled' ? 'Not in your Jio TV plan. ' : ''}A matching GO TV playlist entry exists; its stream may be offline.`
-      : state === 'not-in-plan' ? 'Not included in your Jio TV plan and no matching GO TV entry was found.'
-      : state === 'unverified' ? 'Could not verify access to this premium Jio TV channel.'
-      : 'Checking access to this premium Jio TV channel.'
-    badge.className = 'premium-access premium-' + state
-    badge.textContent = label
-    badge.title = detail
-    badge.setAttribute('aria-label', `${label}. ${detail}`)
-  }
+/** Use the same matching entry as the player; premium does not mean locked. */
+function accessOf(ch: Channel) {
+  return channelAccess(ch, PremiumAccess.cached(ch.id), !!Catalog.freeTwinOf(ch.id), !!Free.loadedUrl && !Free.loading)
+}
+
+function paintAccess(badge: HTMLElement, ch: Channel) {
+  const access = accessOf(ch)
+  badge.dataset.access = access.state
+  badge.replaceChildren(
+    h('span', { class: 'channel-premium-label' }, icon('crown', 12), h('span', { class: 'access-text' }, 'Premium')),
+    h('span', { class: 'channel-access-route' }, icon(access.icon, 12), access.via ? h('span', { class: 'access-text' }, access.via) : null))
+  badge.title = access.detail
+  badge.setAttribute('aria-label', access.detail)
+}
+
+function observeAccess(badge: HTMLElement, ch: Channel, paint: () => void) {
   premiumBadges.set(badge, { channel: ch, paint })
   paint()
   if (pendingPremiumBadges.size > 100) for (const stale of pendingPremiumBadges) {
@@ -119,30 +114,30 @@ export function premiumBadge(ch: Channel): HTMLElement {
   }
   pendingPremiumBadges.add(badge)
   premiumObserver.observe(badge)
+}
+
+/** The hero and compact list use the same crown + playback-route indication. */
+export function premiumBadge(ch: Channel): HTMLElement {
+  const badge = h('span', { class: 'premium-access', role: 'img' })
+  observeAccess(badge, ch, () => paintAccess(badge, ch))
   return badge
 }
 
-/** Repaint visible badges when the GO TV playlist finishes loading. */
+/** Repaint visible badges when the Go TV playlist finishes loading. */
 export function refreshPremiumBadges(root: ParentNode): void {
   root.querySelectorAll<HTMLElement>('.premium-access, .channel-status').forEach((badge) => premiumBadges.get(badge)?.paint())
 }
 
-/** One quiet metadata line. Plan membership is shown only after confirmation. */
+/** Existing metadata line: source, premium identity, and a small access symbol. */
 export function channelStatus(ch: Channel, live = true): HTMLElement {
-  const plan = h('span', { class: 'channel-plan', hidden: true }, icon('check', 12), 'On plan')
+  const premium = !ch.url && ch.premium
+  const plan = h('span', { class: 'channel-plan', hidden: !premium, role: 'img' })
+  const source = h('span', { class: 'channel-source', title: premium ? 'Jio TV channel' : `Play via ${ch.url ? 'Go TV' : 'Jio TV'}.` },
+    !premium ? icon('play', 12) : null, ch.url ? 'Go TV' : 'Jio TV')
   const status = h('span', { class: 'channel-status' },
     live ? h('span', { class: 'channel-live' }, h('i', { 'aria-hidden': 'true' }), 'Live') : null,
-    h('span', { class: 'channel-source' }, ch.url ? 'GO TV' : 'Jio TV'), plan)
-  if (!ch.url && ch.premium) {
-    const paint = () => { plan.hidden = PremiumAccess.cached(ch.id) !== 'entitled' }
-    premiumBadges.set(status, { channel: ch, paint })
-    if (pendingPremiumBadges.size > 100) for (const stale of pendingPremiumBadges) {
-      if (!stale.isConnected) { premiumObserver.unobserve(stale); pendingPremiumBadges.delete(stale) }
-    }
-    pendingPremiumBadges.add(status)
-    premiumObserver.observe(status)
-    paint()
-  }
+    source, plan)
+  if (premium) observeAccess(status, ch, () => paintAccess(plan, ch))
   return status
 }
 

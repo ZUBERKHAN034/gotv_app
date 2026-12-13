@@ -1,3 +1,4 @@
+import { graphicsStatus } from '../components/liquid-glass/graphics-status'
 import { h } from '../dom'
 import { Platform } from '../platform'
 import { App, type Screen } from './app'
@@ -10,8 +11,10 @@ export function diagnosticsScreen(p?: { onCancel?: () => void }): Screen {
   let removeLicenseListener: (() => void) | null = null
   let removePlayerMetricsListener: (() => void) | null = null
 
+  let gpu = 'Checking…'
+  const motion = matchMedia('(prefers-reduced-motion: reduce)')
   const values = new Map<string, HTMLElement>()
-  const labels = ['Device', 'Electron / Chromium', 'Widevine / EME', 'Last license request', 'Channel player media']
+  const labels = ['Device', 'Electron / Chromium', 'Widevine / EME', 'Last license request', 'Channel player media', 'Graphics acceleration', 'Glass engine', 'Graphics renderer', 'Last sweep', 'Motion preference']
   const el = h('div', { class: 'modal-diagnostics' },
     h('p', { class: 'diagnostics-intro' }, 'Runtime and playback information for troubleshooting.'),
     h('dl', { class: 'diagnostics-details' }, labels.map(label => {
@@ -20,14 +23,18 @@ export function diagnosticsScreen(p?: { onCancel?: () => void }): Screen {
     })))
   function refreshDiagnostics() {
     if (disposed) return
-    const data = [Platform.name + ' · Chromium ' + Platform.chromium, desktopRuntime, widevineState, licenseState, playerState]
+    const graphics = graphicsStatus()
+    const data = [Platform.name + ' · Chromium ' + Platform.chromium, desktopRuntime, widevineState, licenseState, playerState, gpu, graphics.engine, graphics.renderer, graphics.sweep, motion.matches ? 'Reduced motion' : 'Animations enabled']
     labels.forEach((label, i) => { values.get(label)!.textContent = data[i] })
   }
   refreshDiagnostics()
   return {
     el,
     mount() {
+      window.addEventListener('go-tv:graphics-status', refreshDiagnostics)
+      motion.addEventListener('change', refreshDiagnostics)
       void window.goTvDesktop.getRuntime().then(async (runtime) => {
+        gpu = Object.entries(runtime.graphics || {}).map(([key, value]) => `${key}: ${value}`).join('; ') || 'Not reported'
         serviceReady = runtime.service.running ? 'ready' : 'stopped'
         desktopRuntime = `${runtime.electron} / ${runtime.chromium} · ${runtime.platform} ${runtime.architecture}; Local service ${serviceReady}`
         const component = runtime.cdm.status ? JSON.stringify(runtime.cdm.status) : runtime.cdm.error || 'not reported'
@@ -59,7 +66,7 @@ export function diagnosticsScreen(p?: { onCancel?: () => void }): Screen {
         refreshDiagnostics()
       })
     },
-    unmount() { disposed = true; removeServiceListener?.(); removeLicenseListener?.(); removePlayerMetricsListener?.() },
+    unmount() { disposed = true; window.removeEventListener('go-tv:graphics-status', refreshDiagnostics); motion.removeEventListener('change', refreshDiagnostics); removeServiceListener?.(); removeLicenseListener?.(); removePlayerMetricsListener?.() },
     onBack() { if (p?.onCancel) p.onCancel(); else App.go('settings', { cat: 2 }); return true },
   }
 }

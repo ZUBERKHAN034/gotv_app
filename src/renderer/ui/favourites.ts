@@ -41,7 +41,7 @@ export function favouritesScreen(params?: { focus?: string }): Screen {
     h('p', null, 'Select the star on a channel to save it to your collection.'), browse.el)
   const el = h('div', { class: 'screen favourites-screen' },
     h('main', { class: 'favourites-scroll' },
-      h('div', { class: 'favourites-page-title' }, 'Favourites'),
+      h('div', { class: 'favourites-header-space', 'aria-hidden': 'true' }, '\u00a0'),
       h('section', { class: 'favourites-hero', 'aria-label': 'Your favourites' },
         h('div', { class: 'favourites-cover', 'aria-hidden': 'true' }, icon('star', 96)),
         h('div', { class: 'favourites-intro' },

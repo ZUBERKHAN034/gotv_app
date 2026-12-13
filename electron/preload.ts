@@ -1,10 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopRuntime, PlayerMetrics, GoTvDesktopAPI } from '../shared/contracts';
+import type { DesktopRuntime, PlayerMetrics, GoTvDesktopAPI, LaunchFrame } from '../shared/contracts';
 
 const SERVICE_ORIGIN = 'http://127.0.0.1:5001';
 
 const api: GoTvDesktopAPI = {
   detectCountry: () => ipcRenderer.invoke('country:detect'),
+  whenWindowShown: () => ipcRenderer.invoke('desktop:window-shown') as Promise<void>,
+  captureLaunchFrame: () => ipcRenderer.invoke('desktop:capture-launch-frame') as Promise<LaunchFrame | null>,
   getRuntime: () => ipcRenderer.invoke('desktop:runtime') as Promise<DesktopRuntime>,
   getChannels: () => ipcRenderer.invoke('provider:channels'),
   getEPG: (channelId, offset = 0) => ipcRenderer.invoke('provider:epg', channelId, offset),
@@ -41,6 +43,13 @@ const api: GoTvDesktopAPI = {
   sendLoginOtp: (phoneNumber) => ipcRenderer.invoke('desktop:jio-send-otp', phoneNumber),
   verifyLoginOtp: (phoneNumber, otp) => ipcRenderer.invoke('desktop:jio-verify-otp', phoneNumber, otp),
   logoutJio: () => ipcRenderer.invoke('desktop:jio-logout'),
+  getWindowChrome: () => ipcRenderer.invoke('desktop:window-chrome'),
+  windowAction: (action) => ipcRenderer.invoke('desktop:window-action', action),
+  onWindowChrome(callback) {
+    const listener = (_event: Electron.IpcRendererEvent, state: { available: boolean; fullscreen: boolean }) => callback(state);
+    ipcRenderer.on('desktop:window-chrome', listener);
+    return () => ipcRenderer.removeListener('desktop:window-chrome', listener);
+  },
   toggleFullscreen: () => ipcRenderer.invoke('desktop:toggle-fullscreen'),
   setFullscreen: (enabled) => ipcRenderer.invoke('desktop:set-fullscreen', enabled),
   onServiceState(callback) {
@@ -88,6 +97,11 @@ const api: GoTvDesktopAPI = {
 };
 
 if (process.isMainFrame) {
+  if (process.platform === 'win32') {
+    const markWindows = (): void => document.documentElement.classList.add('windows-desktop');
+    if (document.documentElement) markWindows();
+    else document.addEventListener('DOMContentLoaded', markWindows, { once: true });
+  }
   if (process.platform === 'darwin') {
     const markMacTitlebar = (): void => document.documentElement.classList.add('mac-titlebar');
     if (document.documentElement) markMacTitlebar();

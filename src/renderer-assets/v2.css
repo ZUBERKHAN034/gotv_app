@@ -429,6 +429,13 @@ html.desktop-ui .v2-shell.sidebar-hidden > .header { transform: translateX(-100%
 html.desktop-ui .v2-shell.sidebar-hidden > .v2-workspace { left: 0; }
 html.desktop-ui .v2-shell.sidebar-hidden .sidebar-toggle { left: 12px; }
 html.desktop-ui.mac-titlebar .v2-shell.sidebar-hidden .sidebar-toggle { left: 96px; }
+/* Temporary edge reveal leaves the workspace at full width. */
+.sidebar-hover-edge { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  html.desktop-ui .v2-shell.sidebar-hidden > .sidebar-hover-edge { display: block; position: absolute; left: 0; top: 48px; bottom: 0; width: 8px; z-index: 31; -webkit-app-region: no-drag; app-region: no-drag; }
+}
+html.desktop-ui .v2-shell.sidebar-hidden.sidebar-peek > .header { transform: translateX(0); visibility: visible; pointer-events: auto !important; z-index: 31; border-radius: 0 18px 18px 0; box-shadow: 12px 0 36px #0005; }
+html.desktop-ui .v2-shell.sidebar-peek .sidebar-toggle { visibility: hidden; pointer-events: none; }
 html.mac-titlebar:has(.v2-shell:not(.sidebar-hidden)) .window-drag-region { left: max(144px, var(--v2-sidebar)); }
 html.mac-titlebar:has(.v2-shell:not(.sidebar-hidden) .search-toolbar-back:not(.hide)) .window-drag-region { left: calc(var(--v2-sidebar) + 60px); }
 html.mac-titlebar:has(.v2-shell.sidebar-hidden .search-toolbar-back:not(.hide)) .window-drag-region { left: 200px; }
@@ -812,7 +819,8 @@ html.desktop-ui .player-option-trigger:disabled { opacity: .3; cursor: default; 
 html.desktop-ui .screen.favourites-screen { background: radial-gradient(ellipse at 28% 0%, #49447788, transparent 65%), var(--bg) !important; }
 html.desktop-ui .favourites-screen [hidden] { display: none !important; }
 html.desktop-ui .favourites-scroll { position: absolute; inset: 0; overflow-y: auto; padding: 28px var(--edge) 48px; }
-html.desktop-ui .favourites-page-title { font-size: 17px; font-weight: 600; margin-bottom: 38px; }
+/* Preserve the former small heading's space without displaying a duplicate title. */
+html.desktop-ui .favourites-header-space { font-size: 17px; font-weight: 600; margin-bottom: 38px; pointer-events: none; }
 html.desktop-ui .favourites-hero { display: flex; align-items: center; gap: 28px; padding-bottom: 32px; border-bottom: 1px solid #ffffff16; }
 html.desktop-ui .favourites-cover { width: clamp(150px,19vw,220px); aspect-ratio: 1; flex: none; border-radius: 18px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(145deg,#3758a3,#8974c6); box-shadow: inset 0 1px 0 #ffffff30,0 14px 35px #0002; }
 html.desktop-ui .favourites-intro { min-width: 0; }
@@ -873,19 +881,19 @@ html.desktop-ui .channel-status { display: inline-flex; align-items: center; gap
 html.desktop-ui .channel-card > .channel-status { position: absolute; z-index: 2; top: 12px; left: 12px; max-width: calc(100% - 24px); padding: 4px 8px; border-radius: 7px; background: #111113b8; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 html.desktop-ui .channel-live, html.desktop-ui .channel-plan { display: inline-flex; align-items: center; gap: 5px; }
 html.desktop-ui .channel-live i { width: 5px; height: 5px; border-radius: 50%; background: #ff655c; }
-html.desktop-ui .channel-source { color: #c7c7cb; }
+html.desktop-ui .channel-source { display: inline-flex; align-items: center; gap: 4px; color: #c7c7cb; }
 html.desktop-ui .channel-live + .channel-source { padding-left: 9px; border-left: 1px solid #ffffff26; }
 html.desktop-ui .channel-plan { color: #e5e5e8; }
 html.desktop-ui .channel-plan[hidden] { display: none; }
-html.desktop-ui .channel-plan .ic { color: inherit; }
+html.desktop-ui .channel-plan .channel-premium-label > .ic { color: #d8c49a; }
 html.desktop-ui .channel-card .home-card-description:empty { display: none; }
 html.desktop-ui .channel-card .home-card-more { letter-spacing: 1.5px; }
 
 /* Channel browsing: a quiet category rail and the same cards as Home. */
 html.desktop-ui .channel-browser-content { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; }
-html.desktop-ui .channel-browser-toolbar { min-height: 86px; padding: 18px var(--edge); display: flex; align-items: center; justify-content: space-between; gap: 24px; flex: none; }
-html.desktop-ui .channel-browser-toolbar h1 { margin: 0; font-size: 23px; font-weight: 650; letter-spacing: -.025em; }
-html.desktop-ui .channel-browser-toolbar .v2-segment-slot { transform: scale(.82); transform-origin: right center; }
+html.desktop-ui .channel-browser-toolbar { min-height: 86px; padding: 18px var(--edge); display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 24px; flex: none; }
+html.desktop-ui .channel-browser-toolbar h1 { grid-column: 2; margin: 0; text-align: center; font-size: 23px; font-weight: 650; letter-spacing: -.025em; }
+html.desktop-ui .channel-browser-toolbar .v2-segment-slot { grid-column: 3; justify-self: end; transform: scale(.82); transform-origin: right center; }
 html.desktop-ui .channel-browser-layout { display: flex; flex: 1; min-height: 0; gap: 20px; padding-left: var(--edge); }
 html.desktop-ui .channel-browser-categories { width: 166px; flex: none; overflow: auto; padding: 6px 8px 32px 0; }
 html.desktop-ui .channel-category { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 40px; padding: 10px; margin-bottom: 3px; gap: 8px; border: 0; border-radius: 9px; background: transparent; color: #bdbdc2; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.3; cursor: pointer; text-align: left; }
@@ -909,6 +917,7 @@ html.desktop-ui .favourites-channel .logo, html.desktop-ui .gcell .logo { backgr
 html.desktop-ui .favourites-channel .crown, html.desktop-ui .gcell .crown { display: none; }
 html.desktop-ui .gci .channel-status { font-size: 9px; margin-top: 4px; gap: 6px; }
 @media (max-width: 1100px) {
+  html.desktop-ui .channel-browser-toolbar .v2-segment-slot { grid-column: 1 / -1; justify-self: center; transform-origin: center; }
   html.desktop-ui .channel-browser-layout { gap: 12px; }
   html.desktop-ui .channel-browser-categories { width: 160px; }
   html.desktop-ui .channel-grid { grid-template-columns: repeat(auto-fill,minmax(280px,1fr)); gap: 16px; }

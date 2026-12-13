@@ -42,6 +42,7 @@ export interface DesktopRuntime {
   platform: string;
   architecture: string;
   serviceOrigin: string;
+  graphics: Record<string, string>;
   service: { running: boolean; ownership: 'app' | 'external' | 'stopped'; error: string | null };
   cdm: { ready: boolean; status: unknown; error: string | null };
 }
@@ -81,9 +82,20 @@ export type PictureInPictureSource = 'free' | 'jio';
 export type PictureInPictureAction = 'enter' | 'exit' | 'state';
 export interface PictureInPictureResult { active: boolean; error?: string }
 
+/** Native-resolution compositor pixels, tightly packed with premultiplied alpha. */
+export interface LaunchFrame {
+  width: number;
+  height: number;
+  pixels: Uint8Array;
+  format: 'bgra8';
+}
+
 export interface GoTvDesktopAPI {
   detectCountry(): Promise<string | null>;
   getRuntime(): Promise<DesktopRuntime>;
+  whenWindowShown(): Promise<void>;
+  /** Raw main-window pixels; null when unavailable or above the capture memory limit. */
+  captureLaunchFrame(): Promise<LaunchFrame | null>;
   getChannels(): Promise<DesktopChannel[]>;
   getEPG(channelId: string, offset?: number): Promise<DesktopProgram[]>;
   getFreeEPG(tvgId: string, catalogTvgIds: string[], offset?: number): Promise<DesktopProgram[]>;
@@ -111,6 +123,9 @@ export interface GoTvDesktopAPI {
   sendLoginOtp(phoneNumber: string): Promise<boolean>;
   verifyLoginOtp(phoneNumber: string, otp: string): Promise<{ ok: boolean; message: string; profile?: { phone: string; name?: string; photo?: string } }>;
   logoutJio(): Promise<void>;
+  getWindowChrome(): Promise<{ available: boolean; fullscreen: boolean }>;
+  windowAction(action: 'minimize' | 'restore' | 'close'): Promise<void>;
+  onWindowChrome(callback: (state: { available: boolean; fullscreen: boolean }) => void): () => void;
   toggleFullscreen(): Promise<boolean>;
   setFullscreen(enabled: boolean): Promise<boolean>;
   onServiceState(callback: (state: DesktopRuntime['service']) => void): () => void;

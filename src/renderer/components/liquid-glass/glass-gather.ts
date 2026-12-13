@@ -287,6 +287,12 @@ let running: Run | null = null
 const ease = (t: number) => t * t * (3 - 2 * t)
 
 export type GatherOptions = {
+  /** An already decoded viewport capture. Desktop startup uses the browser's real pixels. */
+  snapshot?: CanvasImageSource
+  /** Limit the transient texture, not the actual page resolution. */
+  snapshotPixels?: number
+  /** A short page transition can reuse its first picture instead of chasing marquees. */
+  staticSnapshot?: boolean
   /** The length the field is measured by, in CSS px (default 420): the page leans most 0.45 × this from the point, and is left alone past 1.15 × this. */
   span?: number
   /** Elements left out of the picture of the page, with everything inside them (what is arriving, and what it arrives in). `data-glass-skip` already is. */
@@ -337,7 +343,7 @@ function play(
   const w = right - left
   const h = bottom - top
   if (w < 8 || h < 8) return null
-  const dpr = Math.min(2, devicePixelRatio || 1)
+  const dpr = Math.min(2, devicePixelRatio || 1, Math.sqrt(Math.max(1, options.snapshotPixels ?? Infinity) / (w * h)))
 
   // The page takes over from where the last gather had it.
   const from = running?.gather ?? 0
@@ -352,7 +358,8 @@ function play(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.fillStyle = surfaceColorOf(document.body)
     ctx.fillRect(0, 0, w, h)
-    drawDom(ctx, document.body, { origin: { left, top }, region: { left, top, right, bottom }, skip, onStale: () => void (stale = true) })
+    if (options.snapshot) ctx.drawImage(options.snapshot, -left, -top, innerWidth, innerHeight)
+    else drawDom(ctx, document.body, { origin: { left, top }, region: { left, top, right, bottom }, skip, onStale: () => void (stale = true) })
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, picture)
     gl.generateMipmap(gl.TEXTURE_2D)
   }
@@ -460,7 +467,7 @@ function play(
       // What was missing from the picture has loaded (an icon drawn for the first time): it is taken again.
       if (stale) take()
       // Something in the field moves by itself: the picture is taken again, RETAKE ms apart.
-      else if (now - takenAt >= RETAKE) {
+      else if (!options.snapshot && !options.staticSnapshot && now - takenAt >= RETAKE) {
         takenAt = now
         if (moving()) take()
       }
@@ -556,6 +563,12 @@ export function gatherPage(point: { x: number; y: number }, options: GatherOptio
 export function warmLean(point: { x: number; y: number }, options: GatherOptions = {}): void {
   if (running) return
   play(point, options, () => null)?.end()
+}
+
+/** Compile the bend without capturing and discarding a duplicate page texture. */
+export function warmGather() {
+  if (typeof window === 'undefined' || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (getGlassEngine()) fieldOf()
 }
 
 /** The furthest a lean goes: twice the gather's own. Past 1 the page is drawn in harder than a gather draws it (a blow, before it is let go). */

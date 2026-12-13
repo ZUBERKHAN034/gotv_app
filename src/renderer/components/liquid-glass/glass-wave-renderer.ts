@@ -119,6 +119,13 @@ uniform float uPulse;
 uniform float uHairW;
 uniform float uHairO;
 uniform float uHairWhite;
+uniform int uGather;
+uniform vec2 uGatherViewport;
+uniform vec2 uGatherPoint;
+uniform float uGatherSpan;
+uniform float uGatherAmount;
+uniform float uGatherHaze;
+uniform float uGatherDpr;
 uniform vec3 uLumps[${LUMPS}];
 out vec4 outColor;
 
@@ -175,18 +182,62 @@ vec3 side(sampler2D a, sampler2D b, sampler2D c, vec2 s, float tn, float tf) {
   return col;
 }
 
+// Native startup uses the same source texture for the gather and the wave.
+// These are glass-gather's field and 16-tap haze in CSS pixels; the wave itself
+// works in scaled points, so only the conversion at the texture boundary changes.
+vec3 gatherPage(vec2 p, float lod) {
+  return textureLod(uC0, clamp(p / uGatherViewport, vec2(0.0), vec2(1.0)), lod).rgb;
+}
+
+vec3 gatherSoft(vec2 p, float radius) {
+  if (radius < 0.4) return gatherPage(p, 0.0);
+  float lod = max(0.0, log2(radius * uGatherDpr / 5.0));
+  vec3 acc = gatherPage(p, lod);
+  for (int i = 1; i < 16; i++) {
+    float fi = float(i);
+    float angle = fi * 2.39996;
+    acc += gatherPage(p + vec2(cos(angle), sin(angle)) * sqrt(fi / 16.0) * radius, lod);
+  }
+  return acc / 16.0;
+}
+
+vec3 contentSide(vec2 s, float tn, float tf) {
+  vec3 original = side(uC0, uC1, uC2, s, tn, tf);
+  if (uGather == 0 || (uGatherAmount <= 0.0 && uGatherHaze <= 0.0)) return original;
+  vec2 p = s / uSize * uGatherViewport;
+  vec2 d = p - uGatherPoint;
+  float dist = length(d);
+  float reach = uGatherSpan * 1.15;
+  float within = 1.0 - smoothstep(0.6 * reach, reach, dist);
+  float near = exp(-dist / (0.45 * uGatherSpan));
+  vec2 move = d * uGatherAmount * 0.16 * near * within;
+  float scale = clamp(uGatherSpan / 600.0, 0.25, 1.0);
+  float haze = uGatherHaze * 16.0 * scale * near * near
+    * smoothstep(48.0, 48.0 + 0.22 * uGatherSpan, dist) * within;
+  float shown = smoothstep(0.2, 1.2, length(move) + haze);
+  if (shown <= 0.0) return original;
+  vec2 pulled = p + move;
+  vec3 bent = gatherSoft(pulled, haze);
+  // The wave's preblurred copies continue to provide its original progressive
+  // blur; only the outgoing source is bent. The destination stays untouched.
+  vec2 uv = clamp(pulled / uGatherViewport, vec2(0.0), vec2(1.0));
+  if (tn > 0.0) bent = mix(bent, textureLod(uC1, uv, 0.0).rgb, tn);
+  if (tf > 0.0) bent = mix(bent, textureLod(uC2, uv, 0.0).rgb, tf);
+  return mix(original, bent, shown);
+}
+
 const vec3 spectrum[5] = vec3[5](
   vec3(0.571, 0.0, 0.0), vec3(0.343, 0.206, 0.0), vec3(0.086, 0.588, 0.086), vec3(0.0, 0.206, 0.343), vec3(0.0, 0.0, 0.571)
 );
 
 vec3 lensed(int which, vec2 s, vec2 split, float tn, float tf) {
   if (dot(split, split) < 0.0625) {
-    return which == 0 ? side(uC0, uC1, uC2, s, tn, tf) : side(uR0, uR1, uR2, s, tn, tf);
+    return which == 0 ? contentSide(s, tn, tf) : side(uR0, uR1, uR2, s, tn, tf);
   }
   vec3 o = vec3(0.0);
   for (int i = 0; i < 5; i++) {
     float along = float(i) / 4.0 * 2.0 - 1.0;
-    vec3 c = which == 0 ? side(uC0, uC1, uC2, s + split * along, tn, tf) : side(uR0, uR1, uR2, s + split * along, tn, tf);
+    vec3 c = which == 0 ? contentSide(s + split * along, tn, tf) : side(uR0, uR1, uR2, s + split * along, tn, tf);
     o += c * spectrum[i];
   }
   return o;
@@ -271,7 +322,7 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, uPx.y - gl_FragCoord.y) * (uSize.x / uPx.x);
 
   if (uLive == 0) {
-    outColor = vec4(uRevealed == 1 ? textureLod(uR0, p / uSize, 0.0).rgb : textureLod(uC0, p / uSize, 0.0).rgb, 1.0);
+    outColor = vec4(uRevealed == 1 ? textureLod(uR0, p / uSize, 0.0).rgb : contentSide(p, 0.0, 0.0), 1.0);
     return;
   }
 
@@ -309,6 +360,9 @@ void main() {
   // content the page is still showing. Each reaches 1 well before its
   // effect can be seen, so the hand-over to the page has no seam.
   float own = uFloor;
+  // One canvas owns the outgoing welcome until the shader's exact front has
+  // passed. Behind it, the existing alpha release still reveals the live page.
+  if (uGather == 1 && uContent == 1) own = max(own, cover);
   if (own < 1.0) {
     float moved = max(smoothstep(0.03, 0.4, length(s - p)), smoothstep(0.03, 0.4, length(split)));
     own = max(own, max(moved, smoothstep(0.0, 0.6, radius)));
@@ -448,6 +502,10 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
   gl.bindAttribLocation(p, 0, 'aDot')
   gl.linkProgram(p)
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link')
+  return linkedProgram(gl, p)
+}
+
+function linkedProgram(gl: WebGL2RenderingContext, p: WebGLProgram) {
   const cache = new Map<string, WebGLUniformLocation | null>()
   const loc = (name: string) => {
     if (!cache.has(name)) cache.set(name, gl.getUniformLocation(p, name))
@@ -486,10 +544,23 @@ export interface RendererOptions {
   alpha?: boolean
 }
 
+type ReadyPrograms = [ReturnType<typeof program>, ReturnType<typeof program>, ReturnType<typeof program>, ReturnType<typeof program>]
+const preparedPrograms = new WeakMap<HTMLCanvasElement, { gl: WebGL2RenderingContext; programs: ReadyPrograms }>()
+const creatingRenderers = new WeakMap<HTMLCanvasElement, Promise<WaveRenderer>>()
+
+function waveContext(canvas: HTMLCanvasElement, alpha: boolean) {
+  return canvas.getContext('webgl2', {
+    antialias: false, premultipliedAlpha: true, alpha,
+    depth: false, stencil: false, preserveDrawingBuffer: false,
+  })
+}
+
 /** Which of the two screens a picture is for. */
 export type ScreenSlot = 'content' | 'revealed'
 
 export interface FrameOptions {
+  /** Native startup's bending field, in CSS viewport coordinates. Omit for the ordinary wave. */
+  gather?: { point: { x: number; y: number }; span: number; amount: number; haze: number }
   /** The least share of every pixel the canvas owns, 0–1. At 1 the canvas is
       the whole picture; at 0 it covers only what the wave changes. Defaults
       to 1 for an opaque renderer and 0 for one over a page. */
@@ -542,19 +613,86 @@ export class WaveRenderer {
   private alpha: boolean
   readonly ok: boolean
 
+  /** Startup can link all programs in parallel while the welcome remains live.
+      Other callers keep the synchronous constructor. Without the extension the
+      browser offers no nonblocking link-status query, so use that constructor. */
+  static create(canvas: HTMLCanvasElement, options: RendererOptions = {}): Promise<WaveRenderer> {
+    const pending = creatingRenderers.get(canvas)
+    if (pending) return pending
+    const alpha = !!options.alpha
+    const create = async () => {
+      const gl = waveContext(canvas, alpha)
+      const extension = gl?.getExtension('KHR_parallel_shader_compile')
+      if (!gl || !extension) return new WaveRenderer(canvas, { alpha })
+      const jobs: { p: WebGLProgram; shaders: WebGLShader[] }[] = []
+      let adopted = false
+      try {
+        // Do not query COMPILE_STATUS or LINK_STATUS here: either query may
+        // synchronously wait for the driver and stall the welcome animation.
+        for (const [vertex, fragment] of [[VERT, MAIN_FRAG], [VERT, BLUR_FRAG], [VERT, COPY_FRAG], [DOT_VERT, DOT_FRAG]]) {
+          const p = gl.createProgram()
+          if (!p) throw new Error('Wave program allocation failed')
+          const job = { p, shaders: [] as WebGLShader[] }
+          jobs.push(job)
+          for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+            const shader = gl.createShader(type)
+            if (!shader) throw new Error('Wave shader allocation failed')
+            job.shaders.push(shader)
+            gl.shaderSource(shader, source)
+            gl.compileShader(shader)
+            gl.attachShader(p, shader)
+          }
+          gl.bindAttribLocation(p, 0, 'aPos')
+          gl.bindAttribLocation(p, 0, 'aDot')
+          gl.linkProgram(p)
+        }
+        gl.flush()
+        const deadline = performance.now() + 2_500
+        await new Promise<void>((resolve, reject) => {
+          const poll = () => {
+            if (gl.isContextLost()) { reject(new Error('Wave context lost during compilation')); return }
+            if (jobs.every(job => gl.getProgramParameter(job.p, extension.COMPLETION_STATUS_KHR))) { resolve(); return }
+            if (performance.now() >= deadline) { reject(new Error('Wave compilation timed out')); return }
+            setTimeout(poll, 16)
+          }
+          // Give all submitted links a chance to run before the first poll.
+          setTimeout(poll, 0)
+        })
+        if (gl.isContextLost()) throw new Error('Wave context lost after compilation')
+        for (const { p } of jobs) {
+          if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'Wave program link failed')
+        }
+        const programs = jobs.map(({ p }) => linkedProgram(gl, p)) as ReadyPrograms
+        preparedPrograms.set(canvas, { gl, programs })
+        const renderer = new WaveRenderer(canvas, { alpha })
+        adopted = true
+        return renderer
+      } finally {
+        preparedPrograms.delete(canvas)
+        for (const { p, shaders } of jobs) {
+          for (const shader of shaders) {
+            if (!gl.isContextLost()) gl.detachShader(p, shader)
+            gl.deleteShader(shader)
+          }
+          if (!adopted) gl.deleteProgram(p)
+        }
+      }
+    }
+    const result = create()
+    creatingRenderers.set(canvas, result)
+    const forget = () => { if (creatingRenderers.get(canvas) === result) creatingRenderers.delete(canvas) }
+    void result.then(forget, forget)
+    return result
+  }
+
   constructor(
     private canvas: HTMLCanvasElement,
     options: RendererOptions = {},
   ) {
     this.alpha = !!options.alpha
-    const gl = canvas.getContext('webgl2', {
-      antialias: false,
-      premultipliedAlpha: true,
-      alpha: this.alpha,
-      depth: false,
-      stencil: false,
-      preserveDrawingBuffer: false,
-    })
+    const prepared = preparedPrograms.get(canvas)
+    preparedPrograms.delete(canvas)
+    const gl = prepared?.gl ?? waveContext(canvas, this.alpha)
     this.ok = !!gl
     this.gl = gl as WebGL2RenderingContext
     if (!gl) {
@@ -562,10 +700,13 @@ export class WaveRenderer {
       this.main = this.blur = this.copy = this.dot = null as unknown as ReturnType<typeof program>
       return
     }
-    this.main = program(gl, VERT, MAIN_FRAG)
-    this.blur = program(gl, VERT, BLUR_FRAG)
-    this.copy = program(gl, VERT, COPY_FRAG)
-    this.dot = program(gl, DOT_VERT, DOT_FRAG)
+    if (prepared) [this.main, this.blur, this.copy, this.dot] = prepared.programs
+    else {
+      this.main = program(gl, VERT, MAIN_FRAG)
+      this.blur = program(gl, VERT, BLUR_FRAG)
+      this.copy = program(gl, VERT, COPY_FRAG)
+      this.dot = program(gl, DOT_VERT, DOT_FRAG)
+    }
     this.quad = gl.createBuffer()!
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
@@ -800,7 +941,7 @@ export class WaveRenderer {
     if (!this.ok) return
     const content = this.screens.content
     if (!content && !this.alpha) return
-    if (!front && this.alpha) {
+    if (!front && this.alpha && !options.gather) {
       this.clear()
       return
     }
@@ -823,6 +964,18 @@ export class WaveRenderer {
     }
     gl.uniform2f(m.loc('uSize'), this.sizePt.w, this.sizePt.h)
     gl.uniform2f(m.loc('uPx'), pw, ph)
+    const gather = content ? options.gather : undefined
+    gl.uniform1i(m.loc('uGather'), gather ? 1 : 0)
+    if (gather) {
+      const cssWidth = parseFloat(this.canvas.style.width) || this.sizePt.w
+      const cssHeight = parseFloat(this.canvas.style.height) || this.sizePt.h
+      gl.uniform2f(m.loc('uGatherViewport'), cssWidth, cssHeight)
+      gl.uniform2f(m.loc('uGatherPoint'), gather.point.x, gather.point.y)
+      gl.uniform1f(m.loc('uGatherSpan'), Math.max(120, gather.span))
+      gl.uniform1f(m.loc('uGatherAmount'), Math.max(0, Math.min(2, gather.amount)))
+      gl.uniform1f(m.loc('uGatherHaze'), Math.max(0, Math.min(1, gather.haze)))
+      gl.uniform1f(m.loc('uGatherDpr'), content!.w / cssWidth)
+    }
     const live = !!front
     gl.uniform1i(m.loc('uLive'), live ? 1 : 0)
     if (!front) {
@@ -922,7 +1075,7 @@ export class WaveRenderer {
       program until it first draws with it, and that would otherwise land in
       the first frame of the first wave. Call it with the screens in, at
       rest: the canvas is left clear. */
-  prime(front: Front, style: WaveStyle, lumps: Float32Array, dots: DotBuffer | null, options: FrameOptions = {}) {
+  prime(front: Front | null, style: WaveStyle, lumps: Float32Array, dots: DotBuffer | null, options: FrameOptions = {}) {
     if (!this.ok) return
     const gl = this.gl
     gl.enable(gl.SCISSOR_TEST)

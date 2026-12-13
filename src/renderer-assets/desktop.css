@@ -1,9 +1,24 @@
 html.mac-titlebar .window-drag-region{position:fixed;top:0;left:144px;right:0;height:36px;z-index:20;-webkit-app-region:drag;app-region:drag}
+/* Windows fullscreen caption overlays both the library and dedicated player. */
+.windows-caption[hidden]{display:none!important}
+.windows-caption{position:fixed;inset:0;z-index:2147483646;pointer-events:none}
+.windows-caption-edge{position:absolute;top:0;left:0;right:0;height:5px;pointer-events:auto;-webkit-app-region:no-drag}
+.windows-caption-bar{position:absolute;top:0;left:0;right:0;height:38px;display:flex;align-items:center;justify-content:space-between;background:#202022f5;color:#f5f5f7;border-bottom:1px solid #ffffff16;box-shadow:0 8px 24px #0003;transform:translateY(-100%);visibility:hidden;pointer-events:none;transition:transform .16s ease,visibility .16s;-webkit-app-region:no-drag}
+.windows-caption.is-visible .windows-caption-bar{transform:translateY(0);visibility:visible;pointer-events:auto;transition:transform .16s ease}
+.windows-caption-title{padding-left:16px;font:500 12px "Segoe UI",sans-serif;user-select:none}
+.windows-caption-actions{display:flex;height:100%}
+.windows-caption-button{appearance:none;display:grid;place-items:center;width:48px;height:100%;padding:0;border:0;border-radius:0;background:transparent;color:inherit;cursor:default}
+.windows-caption-button:hover{background:#ffffff18}
+.windows-caption-button.close:hover{background:#c42b1c;color:#fff}
+.windows-caption-button:focus-visible{outline:2px solid #70b6ff;outline-offset:-3px}
+.windows-caption-button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.2}
+@media(prefers-reduced-motion:reduce){.windows-caption-bar{transition:none}}
 
 .go-splash{isolation:isolate;background:#101113;color:#f5f5f7;transition:opacity .26s ease}
 .go-splash.is-leaving{opacity:0;pointer-events:none}
-.launch-status-slot{position:relative;z-index:1;width:min(360px,calc(100vw - 48px))}
-.launch-glass-panel{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;min-height:200px;padding:40px 24px;border-radius:28px;background-color:#20212380;box-shadow:0 20px 64px #0003;text-align:center}
+.go-splash.is-capturing-sweep .onboarding-poster-row,.go-splash.is-capturing-sweep .launch-indicator span{animation-play-state:paused!important}
+.launch-status-slot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1;width:min(360px,calc(100vw - 48px))}
+.launch-glass-panel{position:relative;box-sizing:border-box;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;min-height:200px;padding:40px 24px;border-radius:28px;background-color:#20212380;box-shadow:0 20px 64px #0003;text-align:center}
 .launch-message h1{margin:0 0 8px;color:#f5f5f7;font-size:26px;font-weight:600;line-height:1.2;letter-spacing:-.035em}
 .launch-glass-panel p{margin:0;color:#aaaab0;font-size:14px;font-weight:400;letter-spacing:-.02em;line-height:1.45}
 .launch-indicator{position:relative;width:32px;height:32px;flex:none}
@@ -97,8 +112,8 @@ html.desktop-ui .hscroll .strip::-webkit-scrollbar{display:none}
 .source-badge.free-source{border-color:rgba(103,214,151,.5)}
 .source-badge.jio-source{border-color:rgba(90,169,255,.55)}
 html.desktop-ui .row .source-badge{margin-left:8px;flex:none}
-html.desktop-ui .col-list .row .premium-access{width:14px;height:14px;margin-left:8px;padding:0;border:0;background:transparent;font-size:0;flex:none}
-html.desktop-ui .col-list .row .premium-access::before{width:10px;height:10px;margin:0}
+html.desktop-ui .col-list .row .premium-access{width:auto;height:14px;margin-left:8px;padding:0;border:0;background:transparent;font-size:0;flex:none}
+html.desktop-ui .col-list .row .premium-access .access-text{display:none}
 html.desktop-ui .ggrid .grow{transition:top 140ms ease-out}
 .desktop-login-intro{top:310px;width:720px}
 .desktop-login-panel{position:absolute;right:96px;top:110px;width:820px;min-height:820px;padding:54px 56px;border:1px solid var(--hair);border-radius:32px;background:rgba(14,16,20,.92);box-shadow:0 28px 90px rgba(0,0,0,.35)}
@@ -240,8 +255,8 @@ html.desktop-ui .free-guide-url{width:min(100%,1050px)!important}
   html.desktop-ui .card2 .chip{width:calc(50% - 12px)}
 }
 @media(max-width:1150px){
-  html.desktop-ui .card-badges .premium-access{width:24px;padding:0;font-size:0}
-  html.desktop-ui .card-badges .premium-access::before{margin:0}
+  html.desktop-ui .card-badges .premium-access{width:auto;padding:0;font-size:0}
+  html.desktop-ui .card-badges .premium-access .access-text{display:none}
   html.desktop-ui .col-cats{width:180px}
   html.desktop-ui .col-list{width:340px;flex-basis:340px;min-width:300px;margin-left:16px}
   html.desktop-ui .col-aside{margin-left:16px}

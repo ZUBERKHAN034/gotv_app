@@ -32,8 +32,15 @@ export const focused = () => current
 
 /** Focus the first focusable element (or the first one matching [selector]). */
 export function focusFirst(selector?: string) {
-  const all = focusables()
-  setFocus((selector ? all.find((e) => e.matches(selector)) : all[0]) || null)
+  // Finding one target must not measure every offscreen channel in the library.
+  const candidates = (root || document).querySelectorAll<HTMLElement>('[data-f]')
+  for (const candidate of candidates) {
+    if ((!selector || candidate.matches(selector)) && visible(candidate)) {
+      setFocus(candidate)
+      return
+    }
+  }
+  setFocus(null)
 }
 
 export function move(dir: Dir): boolean {

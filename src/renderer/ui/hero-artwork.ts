@@ -1,3 +1,4 @@
+import { sweepInProgress } from '../components/liquid-glass/glass-sweep'
 import { trackPopupPreview } from './preview-popup'
 import { clear, h } from '../dom'
 import { Engine, resolve } from '../playback'
@@ -29,10 +30,12 @@ export function createHeroArtwork(backdrop: HTMLElement, hero: HTMLElement, scro
   function schedulePreview() {
     clearTimeout(dwell)
     if (!mounted || !visible || !wantsPreview || !channel) return
+    if (sweepInProgress()) { dwell = window.setTimeout(schedulePreview, 200); return }
     const source = publicPreviewSource(channel)
     if (!source) return
     const expected = generation
     dwell = window.setTimeout(async () => {
+      if (sweepInProgress()) { schedulePreview(); return }
       try {
         const resolved = await resolve(source)
         if (generation !== expected || !mounted || !visible || !wantsPreview) return

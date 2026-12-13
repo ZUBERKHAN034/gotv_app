@@ -9,6 +9,7 @@ import { Free } from '../free'
 import { buildRows } from '../homerows'
 import { createHeroArtwork } from './hero-artwork'
 import { glassPrimaryAction, glassAction } from './glass'
+import { sweepIsAnimating } from '../components/liquid-glass/glass-sweep'
 
 /** Home: a hero for what you watched last, then rows (recent, favourites, categories). Port of HomeActivity. */
 export function homeScreen(): Screen {
@@ -17,6 +18,7 @@ export function homeScreen(): Screen {
   let heroCh: Channel | null = null
   let sig = ''
   let featured: Channel[] = []
+  let mounted = false, refreshTimer = 0
 
   const backdrop = h('div', { class: 'homebg' })
   const shade1 = h('div', { class: 'homebg', style: { background: 'linear-gradient(90deg,rgba(0,0,0,.38),rgba(0,0,0,.05),transparent)' } })
@@ -116,6 +118,15 @@ export function homeScreen(): Screen {
   function setHeader(scrolled: boolean) { header.el.style.opacity = scrolled ? '0' : '1'; header.el.style.pointerEvents = scrolled ? 'none' : '' }
 
   function render() {
+    if (!mounted) return
+    // Catalogue requests continue in parallel with the reveal. Coalesce their
+    // notifications so rebuilding cards cannot interrupt the bend or glow.
+    // Initial preparation is allowed: only an actively moving sweep defers this.
+    if (sweepIsAnimating()) {
+      if (!refreshTimer) refreshTimer = window.setTimeout(() => { refreshTimer = 0; render() }, 100)
+      return
+    }
+    if (refreshTimer) { window.clearTimeout(refreshTimer); refreshTimer = 0 }
     header.update()
     refreshPremiumBadges(el)
     const pool = homePool()
@@ -149,8 +160,8 @@ export function homeScreen(): Screen {
 
   return {
     el,
-    mount() { artwork.mount(); Catalog.onChange = render; Catalog.start(false); render(); focusFirst('[data-watch]') },
-    unmount() { artwork.unmount(); Catalog.onChange = null },
+    mount() { mounted = true; artwork.mount(); Catalog.onChange = render; Catalog.start(false); render(); focusFirst('[data-watch]') },
+    unmount() { mounted = false; window.clearTimeout(refreshTimer); refreshTimer = 0; artwork.unmount(); Catalog.onChange = null },
     onBack() {
       const f = focused()
       if (f && rows.contains(f)) { col.style.transform = 'translateY(0)'; setHeader(false); focusFirst('[data-watch]'); return true }

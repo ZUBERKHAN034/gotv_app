@@ -3,6 +3,18 @@ import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 await build({
+  entryPoints: [resolve('renderer/src/ui/launch-snapshot-worker.ts')],
+  outfile: resolve('renderer/launch-snapshot-worker.js'),
+  bundle: true,
+  format: 'iife',
+  target: 'chrome130',
+  minify: true,
+  sourcemap: false,
+  legalComments: 'none',
+  logLevel: 'info',
+});
+
+await build({
   entryPoints: [resolve('renderer/src/main.ts')],
   outfile: resolve('renderer/app.js'),
   bundle: true,

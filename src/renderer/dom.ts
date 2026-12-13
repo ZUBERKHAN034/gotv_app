@@ -76,13 +76,15 @@ const P: Record<string, string> = {
   account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4.42 0-8 2.01-8 4.5V20h16v-1.5c0-2.49-3.58-4.5-8-4.5z',
   accountAdd: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4.42 0-8 2.01-8 4.5V20h11v-1.5c0-1.6.63-3.07 1.67-4.15A11.6 11.6 0 0 0 12 14zm8 1h-2v3h-3v2h3v3h2v-3h3v-2h-3v-3z',
   tv: 'M4 4.5h16a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V6A1.5 1.5 0 0 1 4 4.5zM12 17.5V21m-3 0h6',
+  // Inner television/play glyph from Jio's service logo, without its circular badge.
+  jiotv: 'M18.31,22.52h-5a1,1,0,1,0,0,1.95h5a1,1,0,0,0,1-1,1,1,0,0,0-.93-1ZM23.45,7.68H8.22A1.77,1.77,0,0,0,6.4,9.39v9.16a1.82,1.82,0,0,0,1.81,1.82H23.52a1.82,1.82,0,0,0,1.82-1.81h0V9.44A1.87,1.87,0,0,0,23.45,7.68Zm-5.27,7-3.13,2.47a.65.65,0,0,1-.92,0,.67.67,0,0,1-.18-.44V11.85a.66.66,0,0,1,.66-.65.64.64,0,0,1,.44.19l3.13,2.47a.64.64,0,0,1,0,.85Z',
   list: 'M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z',
 }
 
 export function icon(name: string, size = 24, color?: string): HTMLElement {
   const s = h('span', { class: 'ic', style: { width: size + 'px', height: size + 'px' } })
   const paint = (name === 'delete' || name === 'tv') ? `fill="none" stroke="${color || 'currentColor'}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"` : `fill="${color || 'currentColor'}"`
-  s.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" ${paint}><path d="${P[name] || ''}"/></svg>`
+  s.innerHTML = `<svg viewBox="${name === 'jiotv' ? '4 4 24 24' : '0 0 24 24'}" width="${size}" height="${size}" ${paint}><path d="${P[name] || ''}"/></svg>`
   return s
 }
 

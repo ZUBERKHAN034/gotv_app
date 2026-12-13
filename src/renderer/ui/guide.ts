@@ -7,7 +7,7 @@ import type { Channel, Program } from '../types'
 import { App, makeHeader, type Name, type Screen } from './app'
 import { Engine, resolve } from '../playback'
 import { Store } from '../store'
-import { artBg, fmtTime, liveBadge, logoBox, channelStatus } from './widgets'
+import { artBg, fmtTime, liveBadge, logoBox, channelStatus, refreshPremiumBadges } from './widgets'
 import { glassAction, glassPrimaryAction } from './glass'
 
 /**
@@ -240,6 +240,7 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
 
   function refresh() {
     header.update()
+    refreshPremiumBadges(el)
     const l = Catalog.playableChannels().concat(Catalog.freeChannels())
     empty.className = 'empty' + (l.length ? ' hide' : '')
     if (l.length === channels.length && l.every((c, i) => c.id === channels[i].id)) return
