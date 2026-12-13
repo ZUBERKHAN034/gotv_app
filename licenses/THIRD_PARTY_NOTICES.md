@@ -4,7 +4,7 @@ GO TV source code is licensed under the root [MIT license](../LICENSE). That lic
 
 | Component | Purpose | License / terms |
 | --- | --- | --- |
-| Original web UI by Pushkar Jadhao (fortyseven) | Starting point for GO TV's frontend | [MIT](upstream-ui-MIT.txt); original notice retained |
+| Original web UI by Pushkar Jadhao (fortyseven) | Initial frontend foundation | [MIT](upstream-ui-MIT.txt) |
 | [JioTV Go](https://github.com/JioTV-Go/jiotv_go) | Local Jio TV service, version 3.22.0 | [CC BY 4.0](jiotv-go-CC-BY-4.0.txt); unmodified official binary downloaded and SHA-256 verified during packaging |
 | [Castlabs Electron ECS](https://github.com/castlabs/electron-releases) and [Electron](https://www.electronjs.org/) | Desktop runtime and protected playback support | MIT and bundled runtime notices |
 | [hls.js](https://github.com/video-dev/hls.js) | Free TV HLS playback | [Apache 2.0](https://github.com/video-dev/hls.js/blob/master/LICENSE); license copied into app as `HLSJS-LICENSE.txt` |
