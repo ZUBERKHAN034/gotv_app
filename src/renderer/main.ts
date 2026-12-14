@@ -5,6 +5,7 @@ import { Platform } from './platform'
 import { browserScreen } from './ui/browser'
 import { disclaimerScreen } from './ui/disclaimer'
 import { countryScreen } from './ui/country'
+import { genreScreen } from './ui/genre'
 import { guideScreen } from './ui/guide'
 import { freeGuideScreen } from './ui/freeguide'
 import { homeScreen } from './ui/home'
@@ -23,6 +24,7 @@ App.register('home', () => homeScreen())
 App.register('jiotv', () => browserScreen('jio'))
 App.register('freetv', () => browserScreen('free'))
 App.register('hd', () => browserScreen('hd'))
+App.register('genre', genreScreen)
 App.register('guide', guideScreen)
 App.register('freeguide', freeGuideScreen)
 App.register('favs', favouritesScreen)
@@ -39,6 +41,7 @@ import * as Api from './api'
 import { Catalog } from './catalog'
 import { resolve } from './playback'
 import { Free } from './free'
+import { FreeFallback } from './free-fallback'
 import { logoBox } from './ui/widgets'
 ;(window as any).__v = { Api, Catalog, Free, logoBox, resolve, App } // debugging hook (used by the emulator test scripts)
 
@@ -51,6 +54,8 @@ if (new URLSearchParams(location.search).has('playerView')) {
       const params = value as any
       if (params.viewCatalog) {
         Free.channels = params.viewCatalog.free || []
+        Free.catalogSource = params.viewCatalog.source || 'custom'
+        void FreeFallback.load(Free.channels, Free.catalogSource)
         Catalog.all = params.viewCatalog.jio || []
         Catalog.playable.clear()
         Catalog.all.forEach((channel) => Catalog.playable.add(channel.id))

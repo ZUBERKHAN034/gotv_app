@@ -1,16 +1,42 @@
 import { sweepInProgress } from '../components/liquid-glass/glass-sweep'
 import { trackPopupPreview } from './preview-popup'
-import { clear, h } from '../dom'
+import { h } from '../dom'
 import { Engine, resolve } from '../playback'
 import type { Channel } from '../types'
 import { artBg, channelAmbient, logoBox } from './widgets'
 import { publicPreviewSource } from './preview-source'
 
+/** Decode artwork before switching slides; failed images use channel artwork. */
+export function prepareHeroPoster(url: string | undefined, signal: AbortSignal): Promise<string | null> {
+  if (!url || signal.aborted) return Promise.resolve(null)
+  return new Promise(resolve => {
+    const image = new Image()
+    let settled = false
+    const finish = (value: string | null) => {
+      if (settled) return
+      settled = true; clearTimeout(timeout)
+      signal.removeEventListener('abort', abort)
+      image.onload = image.onerror = null
+      if (!value) image.src = ''
+      resolve(value)
+    }
+    const abort = () => finish(null)
+    const timeout = window.setTimeout(abort, 5000)
+    signal.addEventListener('abort', abort, { once: true })
+    image.onload = () => { void image.decode().then(() => finish(image.src), () => finish(null)) }
+    image.onerror = abort
+    image.src = url
+  })
+}
+
 /** One muted preview for the last watched hero when no poster is available. */
 export function createHeroArtwork(backdrop: HTMLElement, hero: HTMLElement, scroll: HTMLElement) {
   const video = h('video', { class: 'hero-preview-video', muted: true, playsinline: true }) as HTMLVideoElement
-  const logo = h('div', { class: 'hero-art-logo' })
-  backdrop.append(video, logo)
+  let logo = h('div', { class: 'hero-art-logo' })
+  let surface: HTMLElement | null = null, outgoing: HTMLElement | null = null
+  let fade: Animation | null = null
+  let painted = ''
+  backdrop.append(video)
   let channel: Channel | null = null
   let engine: Engine | null = null
   let mounted = false
@@ -18,7 +44,29 @@ export function createHeroArtwork(backdrop: HTMLElement, hero: HTMLElement, scro
   let wantsPreview = false
   let generation = 0
   let dwell = 0
-  let posterTimeout = 0
+  const motion = matchMedia('(prefers-reduced-motion: reduce)')
+
+  function paint(ch: Channel, poster: string | null) {
+    const identity = JSON.stringify([ch.id, poster])
+    if (painted === identity) return
+    painted = identity
+    fade?.cancel(); fade = null; outgoing?.remove(); outgoing = null
+    const old = surface
+    logo = h('div', { class: 'hero-art-logo' }, channelAmbient(ch), logoBox(ch, 240))
+    if (poster) logo.classList.add('hide')
+    surface = h('div', { class: 'hero-art-surface', style: { background: poster
+      ? 'url(' + JSON.stringify(poster) + ') center/cover' : artBg(ch.id) } }, logo)
+    backdrop.insertBefore(surface, video)
+    if (old && mounted && !motion.matches && !sweepInProgress()) {
+      outgoing = old
+      const animation = surface.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, easing: 'cubic-bezier(.22,.61,.36,1)' })
+      fade = animation
+      void animation.finished.then(() => {
+        if (fade !== animation) return
+        old.remove(); outgoing = null; fade = null
+      }).catch(() => {})
+    } else old?.remove()
+  }
 
   function stopVideo() {
     clearTimeout(dwell)
@@ -71,45 +119,19 @@ export function createHeroArtwork(backdrop: HTMLElement, hero: HTMLElement, scro
   return {
     mount() { mounted = true; observer.observe(hero) },
     unmount() {
-      mounted = false; generation++; observer.disconnect(); clearTimeout(posterTimeout); stopVideo(); engine = null
+      mounted = false; generation++; observer.disconnect(); stopVideo(); engine = null; fade?.cancel(); fade = null; outgoing?.remove(); outgoing = null
     },
     reset(ch: Channel) {
-      generation++
-      clearTimeout(posterTimeout)
-      stopVideo()
-      trackPopupPreview(video, ch.id)
-      channel = ch
-      wantsPreview = false
-      backdrop.style.background = artBg(ch.id)
-      clear(logo)
-      logo.append(channelAmbient(ch), logoBox(ch, 240))
-      logo.classList.remove('hide')
+      generation++; stopVideo(); trackPopupPreview(video, ch.id)
+      channel = ch; wantsPreview = false
+      paint(ch, null)
     },
     fallback,
-    poster(ch: Channel, url: string, lastWatched: boolean) {
-      if (channel?.id !== ch.id) return
-      const expected = generation
-      const image = new Image()
-      let finished = false
-      const failed = () => {
-        if (finished) return
-        finished = true
-        clearTimeout(posterTimeout)
-        if (generation === expected) fallback(ch, lastWatched)
-      }
-      posterTimeout = window.setTimeout(failed, 5000)
-      image.onload = () => {
-        if (finished) return
-        finished = true
-        clearTimeout(posterTimeout)
-        if (generation !== expected) return
-        wantsPreview = false
-        stopVideo()
-        backdrop.style.background = 'linear-gradient(90deg,rgba(7,8,10,.35),rgba(7,8,10,.05)),url("' + image.src + '") center/cover'
-        logo.classList.add('hide')
-      }
-      image.onerror = failed
-      image.src = url
+    show(ch: Channel, poster: string | null, lastWatched: boolean) {
+      generation++; stopVideo(); trackPopupPreview(video, ch.id)
+      channel = ch; wantsPreview = !poster && lastWatched
+      paint(ch, poster)
+      if (wantsPreview) schedulePreview()
     },
   }
 }

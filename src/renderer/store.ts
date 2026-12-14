@@ -54,6 +54,10 @@ export const Store = {
   get startTab(): string { return get('startTab') || 'home' },
   set startTab(v: string) { set('startTab', v) },
 
+  /** Browsing filter, independent of Home ordering and scoped to the country. Empty means all. */
+  get genreFilter(): string[] { return this.json<string[]>('genreFilter.' + this.countryCode, []) },
+  setGenreFilter(genres: string[]) { this.putJson('genreFilter.' + this.countryCode, genres) },
+
   /** Favourite categories (Jio genre ids), most wanted first: Home lists its rows in this order. */
   get genres(): number[] { return get('genres').split(',').map(Number).filter((n) => n > 0) },
   setGenres(g: number[]) { set('genres', g.join(',')) },

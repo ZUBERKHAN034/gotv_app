@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { icon, onRemove } from '../dom'
 import { setFocus } from '../nav/focus'
 import { GlassButton } from '../components/liquid-glass/glass-button'
+import { GlassLayer } from '../components/liquid-glass/glass-layer'
 import { GlassActionButton } from '../components/liquid-glass/glass-action-button'
 import { GlassCard } from '../components/liquid-glass/glass-card'
 import { GlassInput, type GlassInputProps } from '../components/liquid-glass/glass-input'
@@ -67,6 +68,33 @@ export function installLiquidSurfaces(screen: HTMLElement) {
     surface.appendChild(card.el)
     card.render(<GlassCard tint={.38} blur={3} live={screen.classList.contains('onboarding-art')} className="v2-kit-card rounded-3xl"><Contents nodes={nodes} /></GlassCard>)
   }
+}
+
+/** Static glass for the Guide dock; live streams stay in the preview tiles. */
+export function glassGuideCard(nodes: Node[]) {
+  const view = island('guide-glass-slot')
+  view.render(<GlassCard tint={.48} blur={8} live={false} optics={{ borderAlpha: .22, refraction: .5 }} className="guide-glass-card rounded-2xl">
+    <Contents nodes={nodes} />
+  </GlassCard>)
+  return view.el
+}
+
+/** Paired carousel chevrons share one glass surface and a quiet divider. */
+export function glassHeroArrows(previous: () => void, next: () => void) {
+  const view = island('hero-arrow-slot')
+  view.render(<div data-glass-host="" className="hero-arrow-glass rounded-full">
+    <GlassLayer material="clear" tint={.16} blur={0} live={false} pull={false} />
+    <div className="hero-arrow-buttons">
+      <button type="button" data-f="" aria-label="Previous featured channel" title="Previous featured channel" onFocus={focus} onClick={previous}>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+      </button>
+      <span className="hero-arrow-divider" aria-hidden="true" />
+      <button type="button" data-f="" aria-label="Next featured channel" title="Next featured channel" onFocus={focus} onClick={next}>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+      </button>
+    </div>
+  </div>)
+  return view.el
 }
 
 export function glassLaunchStatus(returning = false, name = '') {
@@ -210,7 +238,7 @@ export function glassPlayerMenu(label: string, glyph: string, prepare: () => voi
   }
 }
 
-export function glassConfirm(title: string, message: string, cancel: string, confirm: string, onClose: () => void, onConfirm: () => void, destructive = false) {
+export function glassConfirm(title: string, message: string, cancel: string, confirm: string, onClose: () => void, onConfirm: () => void, destructive = false, accent?: 'blue') {
   const view = island('v2-dialog-island')
   // Native top-layer semantics, focus trapping and Escape are owned by the library.
   view.render(<GlassDialog alert open onOpenChange={open => { if (!open) onClose() }}>
@@ -219,7 +247,7 @@ export function glassConfirm(title: string, message: string, cancel: string, con
       <GlassDialogDescription>{message}</GlassDialogDescription>
       <GlassDialogFooter>
         <GlassDialogClose>{cancel}</GlassDialogClose>
-        <GlassDialogClose variant={destructive ? 'destructive' : 'solid'} className={destructive ? 'confirm-delete' : ''} onClick={onConfirm}>{confirm}</GlassDialogClose>
+        <GlassDialogClose variant={destructive ? 'destructive' : 'solid'} className={destructive ? 'confirm-delete' : accent === 'blue' ? 'confirm-clear' : ''} onClick={onConfirm}>{confirm}</GlassDialogClose>
       </GlassDialogFooter>
     </GlassDialogContent>
   </GlassDialog>)
@@ -228,7 +256,7 @@ export function glassConfirm(title: string, message: string, cancel: string, con
 
 export function glassPreferenceDialog(title: string, content: HTMLElement, onClose: () => void, onMount: () => void, kind = '', showBack = false) {
   const view = island('v2-dialog-island')
-  const preferenceSurface = !kind || kind.split(' ').some(name => ['utility-settings', 'utility-diagnostics', 'utility-disclaimer', 'utility-login', 'utility-playlist', 'utility-freeguide'].includes(name))
+  const preferenceSurface = !kind || kind.split(' ').some(name => ['utility-settings', 'utility-diagnostics', 'utility-disclaimer', 'utility-login', 'utility-playlist', 'utility-freeguide', 'utility-rename'].includes(name))
   view.render(<GlassDialog open onOpenChange={open => { if (!open) onClose() }}>
     <GlassDialogContent className={'v2-kit-dialog preference-dialog ' + kind} tint={preferenceSurface ? .65 : .94} blur={preferenceSurface ? 10.25 : 18}
       optics={preferenceSurface ? undefined : { dark: { tintColor: '#242424' } }}>
@@ -276,17 +304,17 @@ export function glassAccountFooter(initial: SidebarAccount, actions: { connect: 
   return { el: view.el, update(next: SidebarAccount) { if (JSON.stringify(state) !== JSON.stringify(next)) { state = next; render() } } }
 }
 
-export function glassSegments(label: string, value: string, options: Array<[string, string, string?]>, onChange: (value: string) => void) {
+export function glassSegments(label: string, value: string, options: Array<[string, string, string?]>, onChange: (value: string) => void, size: 'sm' | 'md' | 'lg' = 'lg') {
   const view = island('v2-segment-slot')
-  const render = () => view.render(<GlassTabs aria-label={label} value={value} options={options.map(([label, value, glyph]) => ({ label, value, icon: glyph ? symbol(glyph) : undefined }))} onValueChange={next => { value = next; render(); onChange(next) }} size="lg" />)
+  const render = () => view.render(<GlassTabs aria-label={label} value={value} options={options.map(([label, value, glyph]) => ({ label, value, icon: glyph ? symbol(glyph) : undefined }))} onValueChange={next => { value = next; render(); onChange(next) }} size={size} />)
   render()
   return view.el
 }
 
-export function glassChoice(label: string, onChange: () => void, keepChecked = false) {
+export function glassChoice(label: string, onChange: () => void, keepChecked = false, description = '') {
   const view = island('chip v2-kit-choice')
   let checked = false, order = ''
-  const render = () => view.render(<Checkbox label={label} description={order || undefined} checked={checked} onChange={onChange} theme="dark" color="#0a84ff" shape="rounded" size="md" />)
+  const render = () => view.render(<Checkbox label={label} description={order || description || undefined} checked={checked} onChange={onChange} theme="dark" color="#0a84ff" shape="rounded" size="md" />)
   render()
   view.el.dataset.f = ''
   // All is a reset choice: pressing it again must not leave the list with no checked choice.

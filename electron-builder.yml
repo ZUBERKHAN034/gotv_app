@@ -11,6 +11,7 @@ files:
   - renderer/index.html
   - renderer/free-pip.html
   - renderer/free-pip.js
+  - renderer/shaka-player.dash.js
   - renderer/theme.css
   - renderer/desktop.css
   - renderer/v2.css
@@ -22,6 +23,7 @@ files:
   - renderer/GO-TV-LICENSE.txt
   - renderer/FLAG-ICONS-LICENSE.txt
   - renderer/HLSJS-LICENSE.txt
+  - renderer/SHAKA-LICENSE.txt
   - renderer/THIRD-PARTY-NOTICES.md
   - renderer/flags/**
   - renderer/category-posters/**

@@ -62,6 +62,10 @@ export interface PlayerMetrics {
 
 export interface JioPlayerState {
   ready: boolean;
+  playing: boolean;
+  currentTime: number;
+  ended: boolean;
+  mediaError: number | null;
   paused: boolean;
   muted: boolean;
   volume: number;
@@ -104,7 +108,7 @@ export interface GoTvDesktopAPI {
   addFreeGuideUrl(url: string): Promise<FreeGuideStatus>;
   chooseFreeGuideFile(): Promise<FreeGuideStatus | null>;
   removeFreeGuideSource(id: string): Promise<FreeGuideStatus>;
-  getPlayerUrl(channelId: string, preferredAudioLanguages?: string[]): Promise<string>;
+  getPlayerUrl(channelId: string, preferredAudioLanguages?: string[], mode?: 'dash' | 'hls'): Promise<string>;
   getJioPlayerState(channelId: string): Promise<JioPlayerState>;
   controlJioPlayer(channelId: string, action: JioPlayerAction, value?: number | boolean | string): Promise<JioPlayerState>;
   setJioMediaDetails(channelId: string, details: PlayerMediaDetails): Promise<void>;

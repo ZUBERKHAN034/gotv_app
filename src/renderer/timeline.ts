@@ -25,14 +25,15 @@ export function floorStep(ms: number, zoneOffset = zoneOffsetMs(ms)): number {
 export const windowEnd = (winStart: number) => winStart + SPAN_MIN * MIN
 
 /** The block for a programme start..end in the window, or null when it is entirely outside (or only a sliver shows at an edge). */
-export function block(winStart: number, start: number, end: number): Block | null {
-  const we = windowEnd(winStart)
+export function block(winStart: number, start: number, end: number, spanMin = SPAN_MIN, minSliverMin = MIN_SLIVER_MIN): Block | null {
+  const we = winStart + spanMin * MIN
   const vs = Math.max(start, winStart), ve = Math.min(end, we)
   if (ve <= vs) return null
   const cutLeft = start < winStart, cutRight = end > we
-  if ((cutLeft || cutRight) && ve - vs < MIN_SLIVER_MIN * MIN) return null
+  if ((cutLeft || cutRight) && ve - vs < minSliverMin * MIN) return null
   const x = Math.round((vs - winStart) / MIN * PPM)
-  const w = Math.max(16, Math.round((ve - vs) / MIN * PPM) - GAP)
+  const visibleWidth = Math.round((ve - vs) / MIN * PPM)
+  const w = Math.max(Math.min(16, visibleWidth), visibleWidth - GAP)
   return { x, w, cutLeft, cutRight }
 }
 

@@ -1,10 +1,10 @@
-import Hls from 'hls.js'
+import { PublicStream } from './public-stream'
 
 const video = document.querySelector('video')!
 const frame = document.querySelector('iframe')!
 const toggle = document.querySelector<HTMLButtonElement>('#pip-toggle')!
 const controls = document.querySelector<HTMLElement>('.controls')!
-let player: Hls | null = null
+const player = new PublicStream(video, false, false)
 let controlsTimer = 0
 
 function showControls() {
@@ -45,6 +45,7 @@ window.goTvUpdatePiPPlayback = (paused) => {
 }
 
 window.goTvStartJioPiP = (url) => {
+  player.stop()
   video.hidden = true
   frame.hidden = false
   frame.src = url
@@ -58,17 +59,11 @@ video.addEventListener('play', () => window.goTvUpdatePiPPlayback(false))
 video.addEventListener('pause', () => window.goTvUpdatePiPPlayback(true))
 
 window.goTvStartFreePiP = (url, volume, muted) => {
-  player?.destroy()
-  player = null
+  frame.hidden = true
+  frame.src = 'about:blank'
+  video.hidden = false
   video.volume = Math.max(0, Math.min(1, volume))
   video.muted = muted
-  if (/\.m3u8(?:$|[?#])/i.test(url) && Hls.isSupported()) {
-    player = new Hls({ enableWorker: false, startFragPrefetch: true, maxBufferLength: 20, backBufferLength: 5 })
-    player.on(Hls.Events.MANIFEST_PARSED, () => { void video.play().catch(() => {}) })
-    player.loadSource(url)
-    player.attachMedia(video)
-  } else {
-    video.src = url
-    void video.play().catch(() => {})
-  }
+  void player.load(url)
 }
+window.addEventListener('unload', () => player.stop())

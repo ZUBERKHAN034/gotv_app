@@ -1,6 +1,6 @@
 {
   "name": "go-tv-desktop",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "goTvFreshStartId": "onboarding-2-1-1",
   "license": "MIT",
   "repository": {
@@ -29,10 +29,11 @@
     "@types/node": "22.19.1",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
-    "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",
+    "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
     "electron-builder": "26.0.12",
     "esbuild": "0.24.0",
     "hls.js": "1.5.17",
+    "shaka-player": "5.3.8",
     "tailwindcss": "4.3.3",
     "typescript": "5.9.3"
   },

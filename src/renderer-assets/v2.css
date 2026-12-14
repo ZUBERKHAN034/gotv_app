@@ -387,6 +387,11 @@ html.desktop-ui .desktop-search-heading { text-align: left; font-size: 20px; fon
 html.desktop-ui .desktop-search-empty:empty { display: none; }
 html.desktop-ui .desktop-search-empty { text-align: left; font-size: 15px; }
 html.desktop-ui .desktop-search-recent-section { margin: 8px 0 22px; width: 100%; }
+html.desktop-ui .desktop-search-recent-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+html.desktop-ui .desktop-search-recent-header .desktop-search-label { margin: 0; }
+html.desktop-ui .desktop-search-clear { border: 0; background: none; color: #0a84ff; font: inherit; font-size: 14px; padding: 6px 0 6px 12px; cursor: pointer; }
+html.desktop-ui .desktop-search-clear:hover { color: #70b6ff; }
+html.desktop-ui .desktop-search-clear:focus-visible { outline: 2px solid #0a84ff; outline-offset: 4px; border-radius: 3px; }
 html.desktop-ui .desktop-search-chip { height: 30px; font-size: 12px; border: 0; background: #ffffff10; }
 html.desktop-ui .search-browse-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(160px,1fr)); gap: 20px; }
 html.desktop-ui .search-category { position: relative; overflow: hidden; isolation: isolate; aspect-ratio: 2/3; width: 100%; border-radius: 12px; border: 1px solid #ffffff18; padding: 0; text-align: left; cursor: pointer; color: #fff; transition: filter .18s, transform .18s; }
@@ -877,6 +882,7 @@ html.desktop-ui .confirm-delete:hover { background: #e73c32 !important; }
 html.desktop-ui .home-screen .strip .channel-card { width: clamp(300px,26vw,400px); aspect-ratio: 4/3; }
 html.desktop-ui .desktop-search-screen .search-grid .channel-card { width: 100%; aspect-ratio: 4/3; margin: 0; }
 html.desktop-ui .channel-card .crown { display: none; }
+html.desktop-ui .home-feature .hero .who .crown { display: none; }
 html.desktop-ui .channel-status { display: inline-flex; align-items: center; gap: 9px; font-size: 10px; font-weight: 550; line-height: 16px; white-space: nowrap; color: #ececee; }
 html.desktop-ui .channel-card > .channel-status { position: absolute; z-index: 2; top: 12px; left: 12px; max-width: calc(100% - 24px); padding: 4px 8px; border-radius: 7px; background: #111113b8; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 html.desktop-ui .channel-live, html.desktop-ui .channel-plan { display: inline-flex; align-items: center; gap: 5px; }
@@ -885,7 +891,7 @@ html.desktop-ui .channel-source { display: inline-flex; align-items: center; gap
 html.desktop-ui .channel-live + .channel-source { padding-left: 9px; border-left: 1px solid #ffffff26; }
 html.desktop-ui .channel-plan { color: #e5e5e8; }
 html.desktop-ui .channel-plan[hidden] { display: none; }
-html.desktop-ui .channel-plan .channel-premium-label > .ic { color: #d8c49a; }
+html.desktop-ui .channel-plan .channel-premium-label .premium-crown { color: var(--premium-accent); }
 html.desktop-ui .channel-card .home-card-description:empty { display: none; }
 html.desktop-ui .channel-card .home-card-more { letter-spacing: 1.5px; }
 
@@ -893,7 +899,13 @@ html.desktop-ui .channel-card .home-card-more { letter-spacing: 1.5px; }
 html.desktop-ui .channel-browser-content { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; }
 html.desktop-ui .channel-browser-toolbar { min-height: 86px; padding: 18px var(--edge); display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 24px; flex: none; }
 html.desktop-ui .channel-browser-toolbar h1 { grid-column: 2; margin: 0; text-align: center; font-size: 23px; font-weight: 650; letter-spacing: -.025em; }
-html.desktop-ui .channel-browser-toolbar .v2-segment-slot { grid-column: 3; justify-self: end; transform: scale(.82); transform-origin: right center; }
+/* Size the controls in layout pixels: scaling their ancestor misaligns the
+   glass lens's canvas snapshot with the native tab labels and pointer positions. */
+html.desktop-ui .channel-browser-tools { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 10px; }
+html.desktop-ui .channel-premium-filter { width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border-radius: 50%; }
+html.desktop-ui .channel-premium-filter .v2-kit-symbol { color: #fff; }
+html.desktop-ui .channel-premium-filter[aria-pressed=true] .v2-kit-symbol { color: var(--premium-accent); }
+html.desktop-ui .channel-premium-filter[aria-pressed=true] { background-color: #d8c49a22; box-shadow: 0 0 0 1px #d8c49a66; }
 html.desktop-ui .channel-browser-layout { display: flex; flex: 1; min-height: 0; gap: 20px; padding-left: var(--edge); }
 html.desktop-ui .channel-browser-categories { width: 166px; flex: none; overflow: auto; padding: 6px 8px 32px 0; }
 html.desktop-ui .channel-category { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 40px; padding: 10px; margin-bottom: 3px; gap: 8px; border: 0; border-radius: 9px; background: transparent; color: #bdbdc2; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.3; cursor: pointer; text-align: left; }
@@ -917,7 +929,7 @@ html.desktop-ui .favourites-channel .logo, html.desktop-ui .gcell .logo { backgr
 html.desktop-ui .favourites-channel .crown, html.desktop-ui .gcell .crown { display: none; }
 html.desktop-ui .gci .channel-status { font-size: 9px; margin-top: 4px; gap: 6px; }
 @media (max-width: 1100px) {
-  html.desktop-ui .channel-browser-toolbar .v2-segment-slot { grid-column: 1 / -1; justify-self: center; transform-origin: center; }
+  html.desktop-ui .channel-browser-tools { grid-column: 1 / -1; justify-self: center; }
   html.desktop-ui .channel-browser-layout { gap: 12px; }
   html.desktop-ui .channel-browser-categories { width: 160px; }
   html.desktop-ui .channel-grid { grid-template-columns: repeat(auto-fill,minmax(280px,1fr)); gap: 16px; }
@@ -1028,3 +1040,292 @@ html.desktop-ui .disclaimer-name { width: min(360px,100%); margin: 22px auto 26p
 html.desktop-ui .disclaimer-name label { display: block; margin-bottom: 12px; text-align: center; font-size: 14px; color: #aaaab0; }
 html.desktop-ui .disclaimer-name input { text-align: center; }
 html.desktop-ui .disclaimer-card h1, .launch-message h1 { overflow-wrap: anywhere; }
+
+/* History actions share the blue accent; existing destructive dialogs stay red. */
+html.desktop-ui .confirm-clear { background: #0a84ff !important; color: #fff !important; }
+html.desktop-ui .confirm-clear:hover { background: #0071e3 !important; }
+html.desktop-ui .home-recent-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 var(--edge) 12px; }
+html.desktop-ui .v2-shell .home-recent-header h2 { margin: 0; }
+
+/* A compact grouped list for Home ordering. */
+html.desktop-ui .category-order-mode { display: flex; justify-content: center; margin: 0 0 16px; }
+html.desktop-ui .category-order-mode[hidden] { display: none; }
+html.desktop-ui :is(.setup-screen,.preference-content) .language-options.category-priority-list { display: block; padding: 0 14px; border-radius: 16px; background: #ffffff06; width: 100%; }
+html.desktop-ui .category-priority-row { display: flex; align-items: center; min-width: 0; border-bottom: 1px solid #ffffff0c; }
+html.desktop-ui .category-priority-row:last-child { border-bottom: 0; }
+html.desktop-ui .category-order-select { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 52px; padding: 10px 0; border: 0; background: transparent; color: #f5f5f7; text-align: left; font: inherit; font-size: 15px; cursor: pointer; }
+html.desktop-ui .category-order-select:disabled { cursor: default; opacity: 1; }
+html.desktop-ui .category-order-name { flex: 1; }
+html.desktop-ui .category-order-count { color: #a1a1a6; font-size: 13px; font-variant-numeric: tabular-nums; flex: 0 0 4ch; text-align: right; margin-left: 12px; }
+html.desktop-ui .category-order-rank { display: grid; place-items: center; flex: 0 0 24px; height: 24px; border-radius: 7px; color: #a1a1a6; font-size: 13px; font-variant-numeric: tabular-nums; }
+html.desktop-ui .prioritized .category-order-rank { color: #a1a1a6; }
+html.desktop-ui .category-priority-controls { display: flex; gap: 2px; }
+html.desktop-ui .category-priority-row:not(.prioritized) .category-priority-controls { visibility: hidden; }
+html.desktop-ui .category-order-auto .category-priority-controls { display: none; }
+html.desktop-ui .category-priority-controls button { display: grid; place-items: center; width: 28px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: #b8b8bf; cursor: pointer; }
+html.desktop-ui .category-priority-controls button:hover:not(:disabled), html.desktop-ui .category-order-select:hover:not(:disabled) { color: #fff; background: #ffffff08; }
+html.desktop-ui .category-priority-controls button:disabled { opacity: .2; cursor: default; }
+html.desktop-ui :is(.category-priority-controls button,.category-order-select):focus-visible { outline: 2px solid #0a84ff; outline-offset: -2px; border-radius: 6px; }
+
+html.desktop-ui .genre-toolbar h1 { font-size: 24px; font-weight: 650; margin: 0; max-width: 60%; text-align: center; }
+html.desktop-ui .genre-count { color: #a1a1a6; font-size: 14px; margin: 0 0 20px; }
+html.desktop-ui .genre-results { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+
+html.desktop-ui .v2-sidebar-action[aria-current="page"] { background: #ffffff24 !important; color: #fff; font-weight: 600; }
+html.desktop-ui .category-order-count.provider-count { flex-basis: auto; white-space: nowrap; font-size: 12px; }
+html.desktop-ui .genre-provider-count { display: block; margin-top: 5px; color: #e1e1e7; font-size: 12px; font-weight: 400; letter-spacing: 0; }
+@media (max-width: 560px) {
+  html.desktop-ui .category-priority-row:has(.provider-count) { flex-wrap: wrap; }
+  html.desktop-ui .category-order-count.provider-count { flex-basis: 100%; margin: -4px 0 10px; }
+}
+
+html.desktop-ui .preference-channel-totals { text-align: center; color: #a1a1a6; font-size: 13px; }
+html.desktop-ui .country-choice-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 4px; }
+html.desktop-ui .country-choice-count { color: #a1a1a6; font-size: 11px; font-weight: 400; }
+
+html.desktop-ui .preference-genre > .lead { text-align: center; }
+html.desktop-ui .preference-genre .genre-results { padding: 4px; max-height: min(52vh,460px); }
+html.desktop-ui .preference-genre .genre-count { margin: 0 0 14px; text-align: center; }
+html.desktop-ui .genre-choice-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+html.desktop-ui .genre-choice { width: 100%; min-width: 0; min-height: 64px; padding: 12px; background: #ffffff08; border: 0; border-radius: 12px; color: #f5f5f7; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+html.desktop-ui .genre-choice:hover { background: #ffffff14; }
+html.desktop-ui .genre-choice-name { font-size: 14px; font-weight: 500; }
+html.desktop-ui .genre-choice-chevron { color: #aaaab0; font-size: 20px; }
+html.desktop-ui .preference-genre .search-grid { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 0; gap: 12px; }
+html.desktop-ui .preference-genre .search-grid .channel-card { width: 100%; margin: 0; aspect-ratio: 4/3; }
+@media (max-width: 560px) { html.desktop-ui .genre-choice-list, html.desktop-ui .preference-genre .search-grid { grid-template-columns: minmax(0,1fr); } }
+
+html.desktop-ui .genre-filter-status { margin: 0; color: #a1a1a6; text-align: center; font-size: 13px; }
+
+/* Programme guide: logo, artwork and schedule, with a compact selection preview. */
+html.desktop-ui .programme-guide-screen { --guide-channel-width: 150px; --guide-poster-width: 82px; --guide-schedule-left: 256px; }
+html.desktop-ui .guide-toolbar { position: absolute; top: 80px; left: var(--edge); right: var(--edge); height: 44px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+html.desktop-ui .programme-guide-screen .guide-toolbar .gday { position: static; width: auto; height: 44px; gap: 12px; background: #ffffff08; padding: 0 4px; font-size: 13px; }
+html.desktop-ui .programme-guide-screen .guide-toolbar .gbtns { position: static; height: 44px; padding: 0; gap: 6px; background: transparent; }
+html.desktop-ui .guide-toolbar .v2-kit-action { min-height: 36px; height: 36px; }
+html.desktop-ui .programme-guide-screen .gbar { top: 140px; height: 30px; }
+html.desktop-ui .guide-channel-label { color: #929298; font-size: 12px; }
+html.desktop-ui .programme-guide-screen .gtime { left: var(--guide-schedule-left); height: 30px; }
+html.desktop-ui .programme-guide-screen .gtick { font-size: 12px; line-height: 22px; color: #929298; }
+html.desktop-ui .programme-guide-screen .gnowp { top: 0; height: 24px; line-height: 24px; font-size: 11px; padding: 0 7px; background: #0a84ff; color: white; transform: translateX(-50%); }
+html.desktop-ui .programme-guide-screen .ggrid { top: 178px; bottom: 164px; }
+html.desktop-ui .programme-guide-screen .grow { height: 124px; }
+html.desktop-ui .programme-guide-screen .gcell { width: var(--guide-channel-width); height: 124px; padding: 12px; flex-direction: column; justify-content: center; gap: 8px; border-radius: 14px; background: #ffffff06; color: #f5f5f7; cursor: pointer; }
+html.desktop-ui .programme-guide-screen .gcell .logo { width: 64px !important; height: 56px !important; margin: 0; }
+html.desktop-ui .programme-guide-screen .gci { width: 100%; text-align: center; }
+html.desktop-ui .programme-guide-screen .gci .gn, html.desktop-ui .programme-guide-screen .gci .channel-status { display: none; }
+html.desktop-ui .programme-guide-screen .gcell .gnm { font-size: 11px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.desktop-ui .guide-row-poster { position: absolute; left: calc(var(--guide-channel-width) + 12px); top: 0; width: var(--guide-poster-width); height: 124px; display: grid; place-items: center; border-radius: 12px; overflow: hidden; background: #ffffff06; color: #77777f; }
+html.desktop-ui .guide-row-poster img { width: 100%; height: 100%; object-fit: cover; }
+html.desktop-ui .programme-guide-screen .gtl { left: var(--guide-schedule-left); height: 124px; }
+html.desktop-ui .programme-guide-screen .gblk { height: 124px; padding: 15px 14px 24px; border: 1px solid #ffffff06; border-radius: 14px; background: #ffffff06; color: #f5f5f7; text-align: left; justify-content: space-between; cursor: pointer; min-width: 0; }
+html.desktop-ui .programme-guide-screen .gblk.air { background: #ffffff10; border-color: #ffffff10; }
+html.desktop-ui .programme-guide-screen .gblk .gt { font-size: 14px; line-height: 19px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+html.desktop-ui .programme-guide-screen .gblk .gs { font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; }
+html.desktop-ui .guide-live-progress { position: absolute; bottom: 12px; left: 14px; right: 14px; height: 3px; border-radius: 2px; background: #ffffff18; overflow: hidden; }
+html.desktop-ui .guide-live-progress span { display: block; height: 100%; background: #70b6ff; border-radius: inherit; }
+html.desktop-ui .programme-guide-screen .gnow { height: 124px; top: 0; background: #0a84ff50; width: 1px; }
+html.desktop-ui .programme-guide-screen .gpanel { top: auto; bottom: 20px; height: 120px; padding: 12px; border: 1px solid #ffffff0c; border-radius: 16px; background: #ffffff04; gap: 16px; }
+html.desktop-ui .programme-guide-screen .gpanel:not(.has-selection) { visibility: hidden; }
+html.desktop-ui .programme-guide-screen .gpanel .gart { width: 160px; height: 90px; border-radius: 10px; box-shadow: none; }
+html.desktop-ui .programme-guide-screen .gpanel .gtx { margin: 0; }
+html.desktop-ui .programme-guide-screen .gtitle { font-size: 18px; line-height: 24px; margin-top: 5px; }
+html.desktop-ui .programme-guide-screen .gwhen { font-size: 11px; }
+html.desktop-ui .programme-guide-screen .gwhen .live { font-size: 10px; padding: 3px 5px; }
+html.desktop-ui .programme-guide-screen .gdesc { font-size: 12px; line-height: 17px; margin-top: 5px; -webkit-line-clamp: 2; }
+html.desktop-ui .programme-guide-screen .gpanel .v2-primary-action { width: auto; min-height: 38px; font-size: 13px; }
+html.desktop-ui .programme-guide-screen .empty { top: 210px; left: var(--edge); right: var(--edge); font-size: 16px; text-align: center; }
+@media (max-width: 1000px) {
+  html.desktop-ui .programme-guide-screen { --guide-channel-width: 108px; --guide-poster-width: 66px; --guide-schedule-left: 198px; }
+  html.desktop-ui .programme-guide-screen .gpanel .gart { width: 120px; height: 78px; }
+  html.desktop-ui .programme-guide-screen .gdesc { -webkit-line-clamp: 1; }
+}
+@media (max-height: 650px) {
+  html.desktop-ui .programme-guide-screen .gpanel { height: 90px; bottom: 12px; }
+  html.desktop-ui .programme-guide-screen .gpanel .gart { width: 110px; height: 62px; }
+  html.desktop-ui .programme-guide-screen .gdesc { display: none; }
+  html.desktop-ui .programme-guide-screen .ggrid { bottom: 116px; }
+}
+
+/* Guide usability: readable 90-minute window and native channel scrolling. */
+html.desktop-ui .programme-guide-screen { --guide-channel-width: 132px; --guide-poster-width: 112px; --guide-schedule-left: 268px; }
+html.desktop-ui .programme-guide-screen .guide-toolbar { top: 66px; height: 40px; }
+html.desktop-ui .programme-guide-screen .gbar { top: 120px; height: 26px; }
+html.desktop-ui .programme-guide-screen .ggrid { top: 154px; bottom: 132px; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #ffffff35 transparent; }
+html.desktop-ui .guide-row-host { position: absolute; top: 0; left: 0; right: 4px; }
+html.desktop-ui .guide-scroll-spacer { width: 1px; pointer-events: none; }
+html.desktop-ui .programme-guide-screen .grow, html.desktop-ui .programme-guide-screen .gcell, html.desktop-ui .programme-guide-screen .gtl, html.desktop-ui .programme-guide-screen .gblk, html.desktop-ui .programme-guide-screen .guide-row-poster { height: 108px; }
+html.desktop-ui .programme-guide-screen .grow { transition: none; }
+html.desktop-ui .programme-guide-screen .gcell { gap: 5px; padding: 9px; border-radius: 12px; }
+html.desktop-ui .programme-guide-screen .gcell .logo { height: 52px !important; }
+html.desktop-ui .programme-guide-screen .guide-row-poster { background: #161719; border-radius: 10px; }
+html.desktop-ui .programme-guide-screen .guide-row-poster img { object-fit: contain; }
+html.desktop-ui .programme-guide-screen .gblk { padding: 12px 12px 22px; border-radius: 12px; background: #ffffff05; }
+html.desktop-ui .programme-guide-screen .gblk.air { background: #ffffff0e; border-color: #ffffff16; }
+html.desktop-ui .programme-guide-screen .gblk .gt { font-size: 14px; line-height: 18px; }
+html.desktop-ui .programme-guide-screen .gblk.past .gt { color: #b0b0b8; }
+html.desktop-ui .programme-guide-screen .gblk.past .gs { color: #909099; }
+html.desktop-ui .programme-guide-screen .grow.selected .gcell { border-color: #0a84ff66; background: #0a84ff0a; }
+html.desktop-ui .programme-guide-screen .gblk:focus-visible { outline: 2px solid #0a84ff; outline-offset: -2px; }
+html.desktop-ui .programme-guide-screen .gnow { height: 108px; }
+html.desktop-ui .programme-guide-screen .gpanel { height: 96px; bottom: 16px; padding: 10px 12px; border-radius: 14px; }
+html.desktop-ui .programme-guide-screen .gpanel .gart { width: 128px; height: 72px; }
+html.desktop-ui .programme-guide-screen .gtitle { font-size: 16px; line-height: 21px; }
+html.desktop-ui .programme-guide-screen .gdesc { -webkit-line-clamp: 1; }
+@media (max-width: 1050px) {
+  html.desktop-ui .programme-guide-screen { --guide-channel-width: 104px; --guide-poster-width: 86px; --guide-schedule-left: 214px; }
+  html.desktop-ui .programme-guide-screen .guide-toolbar { gap: 8px; }
+  html.desktop-ui .programme-guide-screen .guide-toolbar .gday { gap: 4px; font-size: 12px; }
+}
+@media (max-height: 650px) {
+  html.desktop-ui .programme-guide-screen .gpanel { height: 80px; bottom: 12px; }
+  html.desktop-ui .programme-guide-screen .gpanel .gart { width: 100px; height: 56px; }
+  html.desktop-ui .programme-guide-screen .ggrid { bottom: 104px; }
+}
+
+/* Keep the Guide's live action available and give Now a clear blue accent. */
+html.desktop-ui .programme-guide-screen .guide-now { color: #fff; background-color: #0a84ff; }
+html.desktop-ui .programme-guide-screen .guide-now:hover { background-color: #2994ff; }
+html.desktop-ui .programme-guide-screen .guide-row-poster video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; pointer-events: none; }
+html.desktop-ui .programme-guide-screen .guide-row-poster video.on { opacity: 1; background: #101011; }
+
+html.desktop-ui .programme-guide-screen .gpanel .gart { display: grid; place-items: center; }
+
+/* A compact channel dock with consistently circular timeline arrows. */
+html.desktop-ui .programme-guide-screen :is(.guide-earlier, .guide-later) { width: 36px; min-width: 36px; max-width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; }
+html.desktop-ui .programme-guide-screen .gpanel { height: 76px; bottom: 16px; padding: 10px 16px; gap: 14px; border-radius: 16px; background: #272729; border-color: #ffffff10; }
+html.desktop-ui .programme-guide-screen .gpanel .gart { width: 52px; height: 52px; aspect-ratio: 1; border: 0; background: transparent; border-radius: 10px; }
+html.desktop-ui .programme-guide-screen .gpanel .gart .logo { width: 48px !important; height: 48px !important; margin: 0; background: transparent; }
+html.desktop-ui .programme-guide-screen .gpanel .gtitle { font-size: 15px; line-height: 21px; margin-top: 3px; }
+html.desktop-ui .programme-guide-screen .gpanel .gwhen { font-size: 11px; line-height: 16px; }
+html.desktop-ui .programme-guide-screen .gpanel .gwhen .live { background: transparent; color: #ff6961; font-size: 10px; padding: 0; margin-right: 9px; }
+html.desktop-ui .programme-guide-screen .gpanel .gdesc { display: none; }
+html.desktop-ui .programme-guide-screen .gpanel .v2-primary-action { min-height: 36px; height: 36px; font-size: 12px; }
+html.desktop-ui .programme-guide-screen .ggrid { bottom: 108px; overflow-anchor: none; }
+
+/* Guide alone follows the existing channel-browser header geometry. */
+html.desktop-ui .programme-guide-screen .guide-page-title { position: absolute; top: 0; left: 0; right: 0; height: 86px; box-sizing: border-box; padding: 18px var(--edge); display: flex; align-items: center; justify-content: center; margin: 0; text-align: center; font-size: 23px; font-weight: 650; letter-spacing: -.025em; pointer-events: none; }
+
+/* Guide glass: a soft reflection of each channel's logo, with crisp foregrounds. */
+html.desktop-ui .programme-guide-screen .gcell { overflow: hidden; isolation: isolate; background: #202124; border-color: #ffffff12; }
+html.desktop-ui .programme-guide-screen .gcell .channel-art-ambient { position: absolute; inset: -18px; background-position: center; background-size: cover; filter: blur(24px) saturate(.85); opacity: .22; pointer-events: none; z-index: -1; }
+html.desktop-ui .programme-guide-screen .gcell .logo, html.desktop-ui .programme-guide-screen .gcell .gci { position: relative; z-index: 1; }
+html.desktop-ui .programme-guide-screen .grow.selected .gcell { background: #252831; border-color: #70b6ff80; }
+html.desktop-ui .programme-guide-screen .gpanel { padding: 0; border: 0; background: #202124; isolation: isolate; overflow: hidden; }
+html.desktop-ui .guide-dock-ambient { position: absolute; inset: -32px; background-size: 420px auto; background-position: 12% center; background-repeat: no-repeat; filter: blur(30px) saturate(.9); opacity: .45; pointer-events: none; z-index: -1; }
+html.desktop-ui .guide-glass-slot { position: absolute; inset: 0; }
+html.desktop-ui .guide-glass-card { width: 100%; height: 100%; border-radius: 16px; }
+html.desktop-ui .guide-glass-card > .v2-card-content { position: relative; display: flex; align-items: center; gap: 14px; height: 100%; padding: 10px 16px; }
+
+/* Center the channel mark; keep language as quiet corner metadata. */
+html.desktop-ui .programme-guide-screen .gcell { padding: 0; display: flex; align-items: center; justify-content: center; gap: 0; }
+html.desktop-ui .programme-guide-screen .gcell .logo { width: 64px !important; height: 56px !important; margin: 0; }
+html.desktop-ui .programme-guide-screen .guide-channel-language { position: absolute; right: 8px; bottom: 6px; z-index: 2; max-width: calc(100% - 16px); font-size: 9px; line-height: 12px; font-weight: 500; color: #d0d0d6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.desktop-ui .programme-guide-screen .guide-channel-language[hidden] { display: none; }
+
+/* Square channel marks and landscape artwork. */
+html.desktop-ui .programme-guide-screen { --guide-channel-width: 108px; --guide-poster-width: 176px; --guide-schedule-left: 308px; }
+html.desktop-ui .programme-guide-screen .gcell { width: 108px; height: 108px; aspect-ratio: 1; }
+html.desktop-ui .programme-guide-screen .guide-row-poster { width: var(--guide-poster-width); height: 108px; }
+@media (max-width: 1050px) {
+  html.desktop-ui .programme-guide-screen { --guide-channel-width: 108px; --guide-poster-width: 144px; --guide-schedule-left: 276px; }
+}
+
+/* One app-owned crown and gold across logos, cards, heroes and Guide. */
+html.desktop-ui { --premium-accent: #d8c49a; }
+html.desktop-ui .premium-crown { display: inline-flex; align-items: center; justify-content: center; color: var(--premium-accent); line-height: 0; flex: none; }
+html.desktop-ui .programme-guide-screen .guide-premium-mark { position: absolute; top: 7px; right: 8px; z-index: 2; display: flex; pointer-events: none; }
+
+/* Secondary flows share the same restrained desktop surfaces as Preferences. */
+html.desktop-ui .utility-rename { width: min(460px,calc(100vw - 40px)); background: transparent; }
+html.desktop-ui .rename-channel { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; padding: 14px; border-radius: 16px; background: #ffffff06; }
+html.desktop-ui .rename-channel > span { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+html.desktop-ui .rename-channel .logo { flex: none; }
+html.desktop-ui .rename-label { display: block; margin-bottom: 9px; font-size: 13px; color: #bcbcc2; }
+html.desktop-ui .rename-hint { margin: 12px 0 8px; color: #a1a1a6; font-size: 12px; line-height: 1.5; }
+html.desktop-ui .rename-restore { padding: 8px 0; background: none; border: 0; color: #0a84ff; font: inherit; font-size: 13px; cursor: pointer; }
+html.desktop-ui .rename-restore:disabled { opacity: .4; cursor: default; }
+html.desktop-ui .rename-restore:focus-visible { outline: 2px solid #0a84ff; outline-offset: 4px; border-radius: 4px; }
+html.desktop-ui .rename-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; padding-top: 20px; margin-top: 16px; border-top: 1px solid #ffffff0d; }
+html.desktop-ui .rename-page { padding: 64px max(24px,calc((100vw - 420px)/2)); overflow-y: auto; }
+html.desktop-ui :is(.home-channel-state,.desktop-search-empty,.channel-browser-empty,.programme-guide-screen .empty) {
+  box-sizing: border-box; border: 1px solid #ffffff0a; border-radius: 20px;
+  background: #ffffff03; padding: 40px 24px; color: #a1a1a6;
+  font-size: 15px; line-height: 1.6; text-align: center;
+}
+html.desktop-ui .home-channel-state { position: absolute; top: 120px; left: var(--edge); right: var(--edge); }
+html.desktop-ui .home-feature[hidden] { display: none; }
+html.desktop-ui .desktop-search-empty { margin: 24px 0; }
+html.desktop-ui .channel-browser-empty { margin: 20px 0; }
+
+/* Home hero: artwork first, with the library's shared live/access metadata. */
+html.desktop-ui .home-feature {
+  display: flex; align-items: flex-end; box-sizing: border-box;
+  height: auto; min-height: clamp(510px,70vh,740px); padding: 100px var(--edge) 88px;
+}
+html.desktop-ui .v2-shell .home-feature .hero {
+  position: relative; inset: auto; padding: 0; min-height: 0;
+  width: min(580px,76%); z-index: 1;
+}
+html.desktop-ui .v2-shell .home-feature .hero .who { gap: 12px; margin: 0 0 22px; }
+html.desktop-ui .v2-shell .home-feature .hero .who .logo { width: 40px !important; height: 40px !important; margin: 0; border-radius: 10px; flex: none; }
+html.desktop-ui .hero-channel-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+html.desktop-ui .hero-channel-name { font-size: 14px; font-weight: 600; line-height: 1.3; }
+html.desktop-ui .hero-channel-detail { font-size: 11px; font-weight: 400; line-height: 1.4; color: #c2c2c8; }
+html.desktop-ui .hero-channel-detail:empty { display: none; }
+html.desktop-ui .v2-shell .home-feature .hero .big { margin: 0; font-size: clamp(32px,3.6vw,52px); line-height: 1.08; font-weight: 700; letter-spacing: -.035em; text-wrap: balance; }
+html.desktop-ui .hero-metadata { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: 18px; }
+html.desktop-ui .hero-metadata .channel-status { flex-wrap: wrap; font-size: 11px; line-height: 18px; padding: 5px 10px; border-radius: 10px; border: 1px solid #ffffff12; background: #101012a6; }
+html.desktop-ui .hero-airtime { color: #d0d0d5; font-size: 12px; font-weight: 450; line-height: 1.5; }
+html.desktop-ui .hero-airtime:empty { display: none; }
+html.desktop-ui .v2-shell .home-feature .hero .hd { width: 100%; max-width: 490px; margin: 16px 0 0; font-size: 14px; line-height: 1.55; font-weight: 400; color: #c7c7cd; -webkit-line-clamp: 2; }
+html.desktop-ui .v2-shell .home-feature .hero .hd:empty { display: none; }
+html.desktop-ui .v2-shell .home-feature .hero .hb { flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+html.desktop-ui .home-feature .hero .hb .v2-kit-action { height: 42px; font-size: 14px; }
+html.desktop-ui .home-feature .hero .hb .round { width: 42px; min-width: 42px; padding: 0; border-radius: 50%; }
+html.desktop-ui .home-feature .hero-art-logo .crown { display: none; }
+html.desktop-ui .home-feature .hero-step { top: auto; bottom: 24px; width: 34px; height: 34px; border-radius: 50%; background: #ffffff0a; border: 1px solid #ffffff1a; color: #f5f5f7; opacity: 1; }
+html.desktop-ui .home-feature .hero-step:hover { background: #ffffff18; }
+html.desktop-ui .home-feature .hero-step.previous { left: auto; right: calc(var(--edge) + 44px); }
+html.desktop-ui .home-feature .hero-step.next { right: var(--edge); }
+html.desktop-ui .home-feature .hero-pages { bottom: 29px; left: auto; right: calc(var(--edge) + 94px); transform: none; gap: 0; }
+html.desktop-ui .home-feature .hero-pages button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: transparent; }
+html.desktop-ui .home-feature .hero-pages button::after { content: ''; width: 5px; height: 5px; border-radius: 5px; background: #ffffff55; }
+html.desktop-ui .home-feature .hero-pages button[aria-pressed=true]::after { width: 14px; background: #f5f5f7; }
+html.desktop-ui .home-feature :is(.hero-pages,.hero-step)[hidden] { display: none; }
+@media (max-width: 1000px) {
+  html.desktop-ui .v2-shell .home-feature .hero { width: min(540px,100%); }
+  html.desktop-ui .home-feature { padding-top: 92px; min-height: 510px; }
+}
+html.desktop-ui .home-feature .hero-step.hero-rotation { left: auto; right: calc(var(--edge) + 88px); }
+html.desktop-ui .home-feature .hero-pages { right: calc(var(--edge) + 136px); }
+
+/* Two decoded artwork layers crossfade using opacity only. */
+html.desktop-ui .hero-art-surface { position: absolute; inset: 0; pointer-events: none; }
+html.desktop-ui .home-feature { height: clamp(560px,62vh,640px); min-height: 560px; padding: 0; }
+html.desktop-ui .v2-shell .home-feature .hero { position: absolute; left: var(--edge); bottom: 76px; }
+html.desktop-ui .v2-shell .home-feature .hero .who { margin-bottom: 16px; }
+html.desktop-ui .hero-metadata { margin-top: 14px; }
+html.desktop-ui .v2-shell .home-feature .hero .hd { margin-top: 12px; }
+html.desktop-ui .v2-shell .home-feature .hero .hb { margin-top: 20px; }
+html.desktop-ui .hero-channel-detail { font-size: 12px; color: #d1d1d6; }
+html.desktop-ui .hero-airtime { font-size: 13px; color: #e0e0e5; }
+html.desktop-ui .home-feature .hero-carousel {
+  position: absolute; bottom: 20px; right: var(--edge); z-index: 2;
+  display: flex; align-items: center; gap: 8px;
+}
+html.desktop-ui .home-feature .hero-carousel[hidden] { display: none; }
+html.desktop-ui .home-feature .hero-carousel-button { width: 42px; height: 42px; min-width: 42px; min-height: 42px; max-width: 42px; max-height: 42px; box-sizing: border-box; padding: 0; border-radius: 50% !important; }
+html.desktop-ui .home-feature .hero-carousel-button .v2-kit-symbol { width: 18px; height: 18px; }
+html.desktop-ui .home-feature > .hero-pages { left: 50%; right: auto; bottom: 29px; transform: translateX(-50%); z-index: 2; }
+html.desktop-ui .home-feature .hero-pages button::after { background: #ffffff85; transition: width 240ms ease, background 240ms ease; }
+html.desktop-ui .home-feature .hero-pages button[aria-pressed=true]::after { background: #fff; }
+@media (max-width: 1000px) { html.desktop-ui .home-feature { min-height: 520px; height: 550px; padding: 0; } }
+@media (prefers-reduced-motion: reduce) { html.desktop-ui .home-feature .hero-pages button::after { transition: none; } }
+
+html.desktop-ui .hero-arrow-slot { width: 88px; height: 42px; }
+html.desktop-ui .hero-arrow-glass { position: relative; isolation: isolate; width: 100%; height: 100%; box-sizing: border-box; border-radius: 999px; overflow: visible; border: 1px solid #ffffff26; background: #ffffff0a; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+html.desktop-ui .hero-arrow-buttons { position: relative; display: flex; align-items: center; height: 100%; border-radius: inherit; overflow: hidden; }
+html.desktop-ui .hero-arrow-buttons button { display: grid; place-items: center; flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: #f5f5f7; cursor: pointer; border-radius: 999px; }
+html.desktop-ui .hero-arrow-buttons button:hover { background: #ffffff0c; }
+html.desktop-ui .hero-arrow-divider { width: 1px; height: 22px; background: #ffffff28; flex: none; }

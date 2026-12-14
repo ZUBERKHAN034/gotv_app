@@ -622,7 +622,7 @@ function playerControlScript(action?: JioPlayerAction, value?: number | boolean 
       if (!map.has(key) || track.active) map.set(key, { index, label, language, selected: !!track.active });
       return map;
     }, new Map()).values()) : [];
-    return { ready: !!video, paused: video ? video.paused : true, muted: video ? video.muted : false,
+    return { currentTime: video ? video.currentTime : 0, ended: !!(video && video.ended), mediaError: video && video.error ? video.error.code : null, ready: !!video, playing: !!video && !video.paused && !video.ended && !video.error && video.readyState >= 2, paused: video ? video.paused : true, muted: video ? video.muted : false,
       volume: video ? video.volume : 1, autoQuality: hls ? hls.autoLevelEnabled : shaka ? shaka.getConfiguration().abr.enabled : true,
       qualities, audios };
   })()`;
@@ -768,7 +768,7 @@ function audioSelectionScript(preferences: string[], travelxpHdSourceMapping: bo
         }
         return;
       }
-      const video = document.getElementById('jiotv_go_player');
+      const video = document.querySelector('video');
       const player = video && video.ui && video.ui.getControls && video.ui.getControls().getPlayer();
       if (!player) return;
       if (player !== playerRef) {
@@ -841,7 +841,7 @@ function playbackMonitorScript(channelId: string): string {
       resolve(snapshot(state));
     };
     const attach = () => {
-      video = document.getElementById('jiotv_go_player');
+      video = document.querySelector('video');
       if (video) {
         if (video !== observedVideo) {
           observedVideo = video;
@@ -849,7 +849,7 @@ function playbackMonitorScript(channelId: string): string {
           video.addEventListener('error', () => finish('error'), { once: true });
         }
         if (video.error) { finish('error'); return; }
-        if (!video.paused && video.readyState >= 3) { finish('playing'); return; }
+        if (!video.paused && !video.ended && video.readyState >= 2) { finish('playing'); return; }
       }
       if (++attempts >= 240) finish('loading');
     };
@@ -882,6 +882,7 @@ function inspectPlayerFrame(_event: Electron.Event, isMainFrame: boolean, frameP
       });
     }
     void frame.executeJavaScript(playbackMonitorScript(channelId)).then((metrics) => {
+      if (frame.isDestroyed() || playerFrames.get(channelId) !== frame) return;
       const target = playerView?.webContents ?? mainWindow?.webContents;
       if (target && !target.isDestroyed() && metrics && typeof metrics === 'object') target.send('player:metrics', metrics);
     }).catch(() => undefined);
@@ -1341,7 +1342,7 @@ ipcMain.handle('provider:premium-entitlement', (event, channelId: unknown) => {
   if (!trustedMainFrame(event) || typeof channelId !== 'string') throw new Error('Invalid entitlement request');
   return entitlementChecker.check(channelId);
 });
-ipcMain.handle('provider:player-url', (event, channelId: unknown, preferredAudioLanguages: unknown) => {
+ipcMain.handle('provider:player-url', (event, channelId: unknown, preferredAudioLanguages: unknown, mode: unknown = 'dash') => {
   if (!trustedMainFrame(event)) {
     throw new Error('Player URL requests are only available to the GO TV window.');
   }
@@ -1350,8 +1351,9 @@ ipcMain.handle('provider:player-url', (event, channelId: unknown, preferredAudio
     ? preferredAudioLanguages.filter((value): value is string => typeof value === 'string' && /^[a-z]{2,3}$/i.test(value)).map((value) => value.toLowerCase()).slice(0, 16)
     : [];
   playerAudioPreferences.set(channelId, Array.from(new Set(languages)));
-  // The standalone player route avoids embedding JioTV Go's full web interface.
-  return `${SERVICE_ORIGIN}/mpd/${channelId}`;
+  if (mode !== 'dash' && mode !== 'hls') throw new Error('Invalid player mode');
+  // Both routes use the signed-in Jio service; HLS is tried before public alternatives.
+  return mode === 'hls' ? `${SERVICE_ORIGIN}/player/${channelId}?q=auto&af=1` : `${SERVICE_ORIGIN}/mpd/${channelId}`;
 });
 ipcMain.handle('provider:player-state', async (event, channelId: unknown): Promise<JioPlayerState> => {
   if (!trustedMainFrame(event) || typeof channelId !== 'string' || !/^\d{1,8}$/.test(channelId)) throw new Error('Invalid player request');

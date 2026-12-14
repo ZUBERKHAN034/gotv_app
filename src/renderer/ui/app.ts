@@ -13,14 +13,14 @@ import { Platform } from '../platform'
 import { Store } from '../store'
 import { presetOf } from '../playlist-sources'
 import { countryName } from '../countries'
-import { GENRES, LANGUAGES } from '../types'
+import { LANGUAGES } from '../types'
 import { installLiquidSurfaces, glassLaunchStatus, glassNavigation, glassConfirm, glassMenu, glassAction, glassPreferenceDialog, glassAccountFooter } from './glass'
 
 /** Bump when the disclaimer wording changes, to ask everyone again. */
 export const DISCLAIMER_VERSION = 1
 export const DISCLAIMER_TEXT = 'This app is a media player only. It does not host, store or provide any content. It is not affiliated with any broadcaster, channel or content provider, including Jio, and does not endorse the use of illegal content sources. Free channels come from public playlists, and Jio channels appear only if you sign in with your own subscription. You are responsible for what you watch.'
 
-export type Name = 'rename' | 'login' | 'language' | 'country' | 'home' | 'jiotv' | 'freetv' | 'hd' | 'guide' | 'favs' | 'search' | 'settings' | 'diagnostics' | 'playlist' | 'freeguide' | 'player' | 'disclaimer'
+export type Name = 'rename' | 'login' | 'language' | 'country' | 'home' | 'jiotv' | 'freetv' | 'hd' | 'genre' | 'guide' | 'favs' | 'search' | 'settings' | 'diagnostics' | 'playlist' | 'freeguide' | 'player' | 'disclaimer'
 
 export interface Screen {
   el: HTMLElement
@@ -54,7 +54,7 @@ export const App = {
   register(name: Name, f: (p: any) => Screen) { factories[name] = f },
 
   go(name: Name, params?: any) {
-    if (this.screen && this.name !== 'player' && (['settings', 'diagnostics', 'login', 'freeguide', 'playlist'].includes(name) || (name === 'language' && !params?.first) || (name === 'disclaimer' && params?.view))) {
+    if (this.screen && this.name !== 'player' && (['settings', 'diagnostics', 'login', 'freeguide', 'playlist', 'genre', 'rename'].includes(name) || (name === 'language' && !params?.first) || (name === 'disclaimer' && params?.view))) {
       openPreference(name, params)
       return
     }
@@ -73,7 +73,7 @@ export const App = {
     }
     if (!new URLSearchParams(location.search).has('playerView') && name === 'player') {
       void window.goTvDesktop.openPlayerView({ ...params, viewCatalog: {
-        free: Catalog.freeChannels(), jio: Catalog.playableChannels(),
+        free: Free.channels, jio: Catalog.all, source: Free.catalogSource,
       } }).catch((error) => {
         console.error('Could not open player view', error)
         this.goNow('player', params)
@@ -235,20 +235,14 @@ function languageDescription(): string {
   return selected.length === 0 ? 'All languages' : selected.length === 1 ? selected[0] : 'Multiple languages'
 }
 
-function categoryDescription(): string {
-  const selected = Store.genres.map((id) => GENRES.find(([genreId]) => genreId === id)?.[1]).filter((name): name is string => !!name)
-  return selected.length === 0 ? 'All categories' : selected.length === 1 ? selected[0] : 'Multiple categories'
-}
-
 export function makeHeader(active: Name): Header {
   const inIndia = Store.jioAvailable
-  const symbols: Partial<Record<Name, string>> = { home: 'home', jiotv: 'jiotv', freetv: 'tv', hd: 'aspect', guide: 'guide', favs: 'starO', search: 'search' }
+  const symbols: Partial<Record<Name, string>> = { home: 'home', jiotv: 'jiotv', freetv: 'tv', hd: 'aspect', genre: 'categories', guide: 'guide', favs: 'starO', search: 'search' }
   const nav = glassNavigation([{ label: 'Search', name: 'search', icon: 'search' }, ...navTabs().map(([label, name]) => ({ label, name, icon: symbols[name] || 'list' }))], active, name => { if (name !== active) App.go(name as Name) })
-  const categoryChoice = categoryDescription()
-  const category = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose home categories. Current: ${categoryChoice}`, 'data-tooltip': `Choose categories · ${categoryChoice}`, onclick: () => App.go('language', { first: false, categories: true, returnTo: active }) }, icon('categories', 24))
   const languageChoice = languageDescription()
   const language = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': `Choose channel languages. Current: ${languageChoice}`, 'data-tooltip': `Choose languages · ${languageChoice}`, onclick: () => App.go('language', { first: false, returnTo: active }) }, icon('language', 24))
   const country = h('div', { class: 'circle header-country header-shortcut', f: true, 'aria-label': `Choose country for Go TV. Current: ${countryName(Store.countryCode)}`, 'data-tooltip': `Choose country · ${countryName(Store.countryCode)}`, onclick: () => App.go('playlist', { returnTo: active }) }, icon('globe', 24))
+  const genre = h('div', { class: 'circle header-shortcut', f: true, 'aria-label': 'Choose channel genres', 'data-tooltip': Store.genreFilter.length ? `${Store.genreFilter.length} genres selected` : 'All genres', 'aria-current': active === 'genre' ? 'page' : undefined, onclick: () => { if (active !== 'genre') App.go('genre') } }, icon('categories', 24))
   const profileState = () => ({ ...Store.json<{ phone?: string; name?: string; photo?: string }>('jioProfile', {}),
     displayName: Store.displayName, inIndia, connected: Store.jioConnected, guest: !Store.loggedIn })
   const changeMode = async (guest: boolean) => {
@@ -274,12 +268,12 @@ export function makeHeader(active: Name): Header {
   const update = () => account.update(profileState())
   const el = h('div', { class: 'header' },
     nav,
-    h('div', { class: 'hright' }, country, language, category, h('div', { class: 'circle header-shortcut', f: true, 'aria-label': 'Open settings', 'data-tooltip': 'Open settings', onclick: () => App.go('settings') }, icon('settings', 24))))
-  const names = ['Country', 'Languages', 'Categories', 'Settings']
-  const shortcuts = [country, language, category, el.querySelector('.hright > .circle:last-child') as HTMLElement]
+    h('div', { class: 'hright' }, country, language, genre, h('div', { class: 'circle header-shortcut', f: true, 'aria-label': 'Open settings', 'data-tooltip': 'Open settings', onclick: () => App.go('settings') }, icon('settings', 24))))
+  const names = ['Country', 'Languages', 'Genre', 'Settings']
+  const shortcuts = [country, language, genre, el.querySelector('.hright > .circle:last-child') as HTMLElement]
   shortcuts.forEach((control, index) => {
     const action = glassAction(names[index], () => control.click(), { className: control.className, graphic: control.firstElementChild as HTMLElement, quiet: true })
-    for (const attribute of ['aria-label', 'data-tooltip']) {
+    for (const attribute of ['aria-label', 'data-tooltip', 'aria-current']) {
       const value = control.getAttribute(attribute)
       if (value) action.button.setAttribute(attribute, value)
     }
@@ -321,24 +315,26 @@ function openPreference(name: Name, params?: any) {
   const returnFocus = previous?.returnFocus || focused()
   closeUtility()
   const back = () => previous?.name === 'settings' ? openPreference('settings', previous.params) : closeUtility(true)
-  const settingsBack = previous?.name === 'settings' && (name === 'disclaimer' || name === 'diagnostics' || name === 'freeguide' || (name === 'playlist' && params?.sourceOnly))
-  const options = { ...params, modal: true, settingsBack, onDone: back, onCancel: back, onClose: () => closeUtility(true) }
+  const settingsBack = previous?.name === 'settings' && (name === 'disclaimer' || name === 'diagnostics' || name === 'freeguide' || (name === 'language' && params?.categories) || (name === 'playlist' && params?.sourceOnly))
+  if (name === 'rename') base.params = { ...base.params, focus: params?.id }
+  const cancel = name === 'rename' ? () => closeUtility() : back
+  const options = { ...params, modal: true, settingsBack, onDone: back, onCancel: cancel, onClose: () => closeUtility(true) }
   const content = factories[name](options)
-  const title = name === 'settings' ? 'Settings' : name === 'diagnostics' ? 'Playback diagnostics' : name === 'login' ? 'Sign in to Jio TV' : name === 'freeguide' ? 'Programme guides' : name === 'disclaimer' ? 'Content notice' : name === 'playlist' ? (params?.sourceOnly ? 'Playlist source' : 'Country') : params?.categories ? 'Categories' : 'Languages'
+  const title = name === 'rename' ? 'Rename channel' : name === 'settings' ? 'Settings' : name === 'diagnostics' ? 'Playback diagnostics' : name === 'login' ? 'Sign in to Jio TV' : name === 'genre' ? 'Genre' : name === 'freeguide' ? 'Programme guides' : name === 'disclaimer' ? 'Content notice' : name === 'playlist' ? (params?.sourceOnly ? 'Playlist source' : 'Country') : params?.categories ? 'Genre order' : 'Languages'
   const host = h('div')
   utility = { host, screen: content, name, params: options, base, returnFocus }
   host.appendChild(glassPreferenceDialog(title, content.el, () => content.onBack?.(), () => {
     if (!content.el.isConnected) return
     setRoot(content.el); content.mount?.();
-  }, ['settings','diagnostics','login','freeguide','disclaimer'].includes(name) || params?.sourceOnly ? 'utility-dialog utility-' + name : '', settingsBack))
+  }, ['settings','diagnostics','login','freeguide','disclaimer','rename'].includes(name) || params?.sourceOnly ? 'utility-dialog utility-' + name : '', settingsBack))
   document.getElementById('app')!.appendChild(host)
 }
 
 /** Modal with two buttons; the first (Cancel) has focus so a stray OK can't confirm. */
-export function dialog(title: string, message: string, cancelLabel: string, okLabel: string, onOk: () => void, destructive = false) {
+export function dialog(title: string, message: string, cancelLabel: string, okLabel: string, onOk: () => void, destructive = false, accent?: 'blue') {
   closeDialog()
   dialogReturn = focused()
-  dialogEl = h('div', null, glassConfirm(title, message, cancelLabel, okLabel, () => closeDialog(), onOk, destructive))
+  dialogEl = h('div', null, glassConfirm(title, message, cancelLabel, okLabel, () => closeDialog(), onOk, destructive, accent))
   document.getElementById('app')!.appendChild(dialogEl)
 
 }

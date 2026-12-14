@@ -24,7 +24,7 @@ test('Windows platform marker exists synchronously before caption installation',
 
 test('patch uses one stable, isolated onboarding profile on every platform', () => {
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  assert.equal(pkg.version, '2.1.1');
+  // Later patch releases must retain this profile rather than forcing setup again.
   assert.equal(pkg.goTvFreshStartId, 'onboarding-2-1-1');
   const main = fs.readFileSync('electron/main.ts', 'utf8');
   const start = main.indexOf('const profileName =');

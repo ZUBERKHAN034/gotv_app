@@ -17,6 +17,7 @@ test('live playback resolves without waiting for unavailable programme guides', 
       now: () => null, next: () => null,
     } }
     if (name === './api') return { streamUrl: async () => ({ url: 'jiotv-go-player:123', dash: false, license: '' }) }
+    if (name === './stream-format') return { formatFromUrl: () => 'hls' }
     return {}
   } })
   const result = await exports.resolve({ id: '123', url: '' })

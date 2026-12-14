@@ -4,14 +4,16 @@ import { Epg } from './catalog'
 import { Platform } from './platform'
 import { Store } from './store'
 import { LANG_CODES, type Channel, type Play, type Program } from './types'
+import { PublicStream } from './public-stream'
+import { formatFromUrl } from './stream-format'
 
-/** Stream lookup and playback (port of Streams.kt + the player/preview wiring). Jio HLS goes through hls.js; free streams use the TV's own player. */
+/** Stream lookup and playback shared by the full player and previews. */
 
 export interface Resolved { cur: Program | null; nxt: Program | null; play: Play; at: number; embedded?: boolean }
 
 /** Looks up the guide and stream URL for [ch]. Free channels play their own URL. */
 export async function resolve(ch: Channel): Promise<Resolved> {
-  if (ch.url) return { cur: null, nxt: null, play: { url: ch.url, dash: ch.url.split('?')[0].slice(-4) === '.mpd', license: '' }, at: Date.now() }
+  if (ch.url) return { cur: null, nxt: null, play: { url: ch.url, dash: formatFromUrl(ch.url) === 'dash', license: '' }, at: Date.now() }
   // Programme metadata must never delay opening a live stream.
   const epg = Epg.cached(ch.id) || []
   const cur = Epg.now(epg)
@@ -47,10 +49,13 @@ export class Engine {
   onError: ((msg: string) => void) | null = null
   onTracks: (() => void) | null = null
   private audioApplied = ''
+  private publicStream: PublicStream
 
   constructor(public video: HTMLVideoElement, private preview = false) {
+    this.publicStream = new PublicStream(video, preview)
+    this.publicStream.onError = message => { if (this.ch?.url) this.onError?.(message) }
+    this.publicStream.onTracks = () => { if (this.ch?.url) { this.applyAudio(); this.onTracks?.() } }
     video.addEventListener('playing', () => { if (this.onFirstFrame) this.onFirstFrame() })
-    video.addEventListener('error', () => { if (this.ch && this.ch.url && this.onError) this.onError('media error ' + (video.error ? video.error.code : '')) })
   }
 
   load(ch: Channel, r: Resolved) {
@@ -58,21 +63,8 @@ export class Engine {
     const g = this.gen
     const v = this.video
     v.muted = this.preview
-    if (r.play.dash) { if (this.onError) this.onError('This channel uses DRM playback, which is not supported on this TV yet.'); return }
-    if (ch.url) { // third-party streams use hls.js for HLS because Chromium on macOS has no reliable native HLS path.
-      if (/\.m3u8(?:$|[?#])/i.test(r.play.url) && Hls.isSupported()) {
-        const hls = new Hls({ enableWorker: true, startFragPrefetch: !this.preview, maxBufferLength: this.preview ? 8 : 30, backBufferLength: this.preview ? 0 : 10 })
-        this.hls = hls
-        if (this.preview) hls.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
-          let cap = -1
-          data.levels.forEach((level, index) => { if (level.height && level.height <= 480 && (cap < 0 || level.height >= data.levels[cap].height)) cap = index })
-          if (cap >= 0) hls.autoLevelCapping = cap
-        })
-        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => { this.applyAudio(); if (this.onTracks) this.onTracks() })
-        hls.on(Hls.Events.LEVEL_SWITCHED, () => { if (this.onTracks) this.onTracks() })
-        hls.on(Hls.Events.ERROR, (_e, d) => { if (d.fatal && g === this.gen && this.onError) this.onError(hlsErrorSummary(d)) })
-        hls.loadSource(r.play.url); hls.attachMedia(v); v.play().catch(() => {})
-      } else { v.src = r.play.url; v.play().catch(() => {}) }
+    if (ch.url) {
+      void this.publicStream.load(r.play.url)
       return
     }
     const tok = tokenOf(r.play.url)
@@ -117,6 +109,7 @@ export class Engine {
   stop() {
     this.gen++
     this.ch = null
+    this.publicStream.stop()
     if (this.hls) { try { this.hls.destroy() } catch { /* ignore */ } this.hls = null }
     const v = this.video
     v.pause(); v.removeAttribute('src'); try { v.load() } catch { /* ignore */ }
@@ -124,28 +117,30 @@ export class Engine {
 
   // ---- quality
   levels(): Level[] {
+    if (this.ch?.url) return this.publicStream.levels().sort((a, b) => b.height - a.height || b.bitrate - a.bitrate)
     if (!this.hls) return []
     const seen: { [h: string]: boolean } = {}; const out: Level[] = []
     this.hls.levels.forEach((l, i) => { const k = String(l.height || l.bitrate); if (!seen[k]) { seen[k] = true; out.push({ index: i, height: l.height || 0, bitrate: l.bitrate || 0 }) } })
     return out.sort((a, b) => b.height - a.height || b.bitrate - a.bitrate)
   }
   /** -1 = Auto. */
-  get fixedLevel(): number { return this.hls ? this.hls.currentLevel === this.hls.loadLevel && !(this.hls as any).autoLevelEnabled ? this.hls.currentLevel : -1 : -1 }
-  setLevel(i: number) { if (this.hls) this.hls.currentLevel = i }
-  get autoLevel(): boolean { return this.hls ? !!(this.hls as any).autoLevelEnabled : true }
-  get levelHeight(): number { return this.hls && this.hls.currentLevel >= 0 && this.hls.levels[this.hls.currentLevel] ? this.hls.levels[this.hls.currentLevel].height : 0 }
+  get fixedLevel(): number { return this.ch?.url ? this.publicStream.fixedLevel : this.hls ? this.hls.currentLevel === this.hls.loadLevel && !(this.hls as any).autoLevelEnabled ? this.hls.currentLevel : -1 : -1 }
+  setLevel(i: number) { if (this.ch?.url) this.publicStream.setLevel(i); else if (this.hls) this.hls.currentLevel = i }
+  get autoLevel(): boolean { return this.ch?.url ? this.publicStream.autoLevel : this.hls ? !!(this.hls as any).autoLevelEnabled : true }
+  get levelHeight(): number { return this.ch?.url ? this.publicStream.levelHeight : this.hls && this.hls.currentLevel >= 0 && this.hls.levels[this.hls.currentLevel] ? this.hls.levels[this.hls.currentLevel].height : 0 }
 
   // ---- audio
   audios(): AudioOpt[] {
+    if (this.ch?.url) return this.publicStream.audios().map(track => ({ ...track, name: knownLanguageName(track.name) || knownLanguageName(track.key) || track.name || 'Track ' + (track.index + 1) }))
     if (!this.hls) return []
     const sel = this.hls.audioTrack
     return this.hls.audioTracks.map((t: any, i: number) => ({ index: i, name: knownLanguageName(t.name) || knownLanguageName(t.lang) || t.name || t.lang || 'Track ' + (i + 1), key: t.lang || t.name || '', selected: i === sel }))
   }
-  setAudio(i: number) { if (this.hls) this.hls.audioTrack = i }
+  setAudio(i: number) { if (this.ch?.url) this.publicStream.setAudio(i); else if (this.hls) this.hls.audioTrack = i }
 
   /** Re-selects the audio language the user last chose on this channel; with no choice, prefers the channel's own language, then the chosen ones. */
   private applyAudio() {
-    const ch = this.ch; if (!ch || !this.hls || this.audioApplied === ch.id) return
+    const ch = this.ch; if (!ch || (!ch.url && !this.hls) || this.audioApplied === ch.id) return
     const opts = this.audios(); if (!opts.length) return
     this.audioApplied = ch.id
     const saved = Store.audioPref(ch.id)

@@ -20,6 +20,11 @@ export function channelAmbient(ch: Channel): HTMLElement {
     style: ch.logo ? { backgroundImage: 'url(' + JSON.stringify(ch.logo) + ')' } : {} })
 }
 
+/** Our shared premium mark, independent of provider artwork and playback route. */
+export function premiumCrown(size = 14): HTMLElement {
+  return h('span', { class: 'premium-crown', 'aria-hidden': 'true' }, icon('crown', size))
+}
+
 export function logoBox(ch: Channel, size = 56): HTMLElement {
   const el = h('div', { class: 'logo', style: { width: size + 'px', height: size + 'px' } })
   const initials = ch.name.replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'TV'
@@ -28,7 +33,7 @@ export function logoBox(ch: Channel, size = 56): HTMLElement {
     img.onerror = () => { img.remove(); el.insertBefore(document.createTextNode(initials), el.firstChild) }
     el.appendChild(img)
   } else el.appendChild(document.createTextNode(initials))
-  if (ch.premium) { const c = h('span', { class: 'crown' }); c.appendChild(icon('crown', Math.min(32, Math.max(16, Math.round(size / 3))))); el.appendChild(c) }
+  if (ch.premium && !ch.url) { const c = h('span', { class: 'crown', title: 'Premium' }); c.appendChild(premiumCrown(14)); el.appendChild(c) }
   return el
 }
 
@@ -100,7 +105,7 @@ function paintAccess(badge: HTMLElement, ch: Channel) {
   const access = accessOf(ch)
   badge.dataset.access = access.state
   badge.replaceChildren(
-    h('span', { class: 'channel-premium-label' }, icon('crown', 12), h('span', { class: 'access-text' }, 'Premium')),
+    h('span', { class: 'channel-premium-label' }, premiumCrown(12), h('span', { class: 'access-text' }, 'Premium')),
     h('span', { class: 'channel-access-route' }, icon(access.icon, 12), access.via ? h('span', { class: 'access-text' }, access.via) : null))
   badge.title = access.detail
   badge.setAttribute('aria-label', access.detail)

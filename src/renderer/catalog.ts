@@ -1,3 +1,4 @@
+import { matchesGenre } from './genre-filter'
 import * as Api from './api'
 import { Free } from './free'
 import { FreeFallback } from './free-fallback'
@@ -59,9 +60,10 @@ export const Catalog = {
   scanned: 0,
   scanning: false,
   error: '' as string,
+  get onChange(): (() => void) | null { return listener },
   set onChange(f: (() => void) | null) { listener = f },
 
-  visible(c: Channel): boolean { const l = Store.langs; return !l.length || !LANGUAGES[c.lang] || l.indexOf(c.lang) >= 0 },
+  visible(c: Channel): boolean { const l = Store.langs; return (!l.length || !LANGUAGES[c.lang] || l.indexOf(c.lang) >= 0) && matchesGenre(c, Store.genreFilter) },
   /** Jio channels with a playback route, limited to the chosen languages; premium access is checked separately. */
   playableChannels(): Channel[] { return Store.jioAvailable && Store.loggedIn ? this.all.filter((c) => this.playable.has(c.id) && this.visible(c)) : [] },
   freeChannels(): Channel[] { return Free.shown },
@@ -76,7 +78,14 @@ export const Catalog = {
     return k.length >= 4 ? twinIdx.get(k) || null : null
   },
   /** Same-name GO TV option used when a Jio stream cannot play. This is a playlist match, not a playback guarantee. */
-  freeTwinOf(jioId: string): Channel | null { return Free.shown.find((free) => this.twinOf(free.id) === jioId) || null },
+  freeTwinOf(jioId: string): Channel | null {
+    // A player renderer has a catalogue snapshot but no independently initialized
+    // Jio session. Matching a public fallback must not depend on that session.
+    const channel = this.all.find(c => c.id === jioId)
+    if (!channel) return null
+    const key = twinKey(channel.name)
+    return key.length >= 4 ? Free.channels.find(free => !!free.url && twinKey(free.name) === key) || null : null
+  },
 
   isFav(id: string) { return favs.has(id) },
   favCount() { return favs.size },
@@ -104,11 +113,14 @@ export const Catalog = {
   },
 
   recentIds(): string[] { return Store.str('recent').split(',').filter(Boolean) },
-  pushRecent(id: string) { Store.put('recent', [id].concat(this.recentIds().filter((x) => x !== id)).slice(0, 12).join(',')) },
+  pushRecent(id: string, streamId = id) {
+    // An alternate stream is transport for this selection, not a second watched channel.
+    Store.put('recent', [id].concat(this.recentIds().filter(x => x !== id && x !== streamId)).slice(0, 12).join(','))
+  },
   recents(): Channel[] {
     const out: Channel[] = []
     for (const id of this.recentIds()) {
-      const c = id[0] === 'f' ? Free.shown.find((x) => x.id === id) : this.all.find((x) => x.id === id && this.playable.has(id))
+      const c = id[0] === 'f' ? Free.shown.find((x) => x.id === id) : this.all.find((x) => x.id === id && this.playable.has(id) && this.visible(x) && Store.jioAvailable && Store.loggedIn)
       if (c) out.push(c)
     }
     return out

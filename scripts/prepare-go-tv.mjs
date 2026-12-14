@@ -22,4 +22,6 @@ cpSync(path.join(root, 'LICENSE'), path.join(output, 'GO-TV-LICENSE.txt'));
 cpSync(path.join(root, 'node_modules/flag-icons/flags/4x3'), path.join(output, 'flags'), { recursive: true });
 cpSync(path.join(root, 'node_modules/flag-icons/LICENSE'), path.join(output, 'FLAG-ICONS-LICENSE.txt'));
 cpSync(path.join(root, 'node_modules/hls.js/LICENSE'), path.join(output, 'HLSJS-LICENSE.txt'));
+cpSync(path.join(root, 'node_modules/shaka-player/dist/shaka-player.dash.js'), path.join(output, 'shaka-player.dash.js'));
+cpSync(path.join(root, 'node_modules/shaka-player/LICENSE'), path.join(output, 'SHAKA-LICENSE.txt'));
 cpSync(path.join(root, 'licenses/THIRD_PARTY_NOTICES.md'), path.join(output, 'THIRD-PARTY-NOTICES.md'));

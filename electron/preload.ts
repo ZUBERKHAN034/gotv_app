@@ -16,7 +16,7 @@ const api: GoTvDesktopAPI = {
   addFreeGuideUrl: (url) => ipcRenderer.invoke('free-guide:add-url', url),
   chooseFreeGuideFile: () => ipcRenderer.invoke('free-guide:choose-file'),
   removeFreeGuideSource: (id) => ipcRenderer.invoke('free-guide:remove', id),
-  getPlayerUrl: (channelId, preferredAudioLanguages = []) => ipcRenderer.invoke('provider:player-url', channelId, preferredAudioLanguages),
+  getPlayerUrl: (channelId, preferredAudioLanguages = [], mode = 'dash') => ipcRenderer.invoke('provider:player-url', channelId, preferredAudioLanguages, mode),
   getJioPlayerState: (channelId) => ipcRenderer.invoke('provider:player-state', channelId),
   controlJioPlayer: (channelId, action, value) => ipcRenderer.invoke('provider:player-control', channelId, action, value),
   setJioMediaDetails: (channelId, details) => ipcRenderer.invoke('provider:player-media-details', channelId, details),
@@ -122,7 +122,7 @@ function observePlayer(channelId: string): void {
       const report = (): void => {
         const quality = video.getVideoPlaybackQuality?.();
         const audio = (video as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount;
-        const state: PlayerMetrics['state'] = video.error ? 'error' : video.ended ? 'ended' : video.paused ? 'paused' : video.readyState < 3 ? 'loading' : 'playing';
+        const state: PlayerMetrics['state'] = video.error ? 'error' : video.ended ? 'ended' : video.paused ? 'paused' : video.readyState < 2 ? 'loading' : 'playing';
         const metrics: PlayerMetrics = {
           channelId,
           state,

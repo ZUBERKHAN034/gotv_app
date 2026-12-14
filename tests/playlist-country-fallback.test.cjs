@@ -171,7 +171,32 @@ test('choice counts include India Free TV and Jio channels, and omit categories 
   assert.deepEqual(Array.from(india.languages, row => Array.from(row)), [['1', 'Hindi', 2], ['8', 'Tamil', 1]])
   assert.deepEqual(Array.from(india.categories, row => Array.from(row)), [['12', 'News', 2], ['10', 'Knowledge', 1]])
   assert.equal(india.total, 3)
+  assert.equal(india.languageCounts.get('1').jio, 1)
+  assert.equal(india.languageCounts.get('1').go, 1)
+  assert.equal(india.languageCounts.get('8').jio, 0)
+  assert.equal(india.languageCounts.get('8').go, 1)
+  assert.equal(india.providerCounts.jio, 1)
+  assert.equal(india.providerCounts.go, 2)
+  assert.equal(india.categoryCounts.get('12').jio, 1)
+  assert.equal(india.categoryCounts.get('12').go, 1)
+  assert.equal(india.categoryCounts.get('10').jio, 0)
+  assert.equal(india.categoryCounts.get('10').go, 1)
   const germany = selectionOptions([{ category: 'Movies' }], [], [['German', 1]], c => c.category, true)
   assert.deepEqual(Array.from(germany.languages, row => Array.from(row)), [['German', 'German', 1]])
   assert.deepEqual(Array.from(germany.categories, row => Array.from(row)), [['6', 'Movies', 1]])
+  assert.equal(germany.categoryCounts.get('6').jio, 0)
+  assert.equal(germany.categoryCounts.get('6').go, 1)
 })
+
+test('Go TV combines genre and language filters without an all-channel fallback', async () => {
+  const list = '#EXTM3U\n#EXTINF:-1 group-title="News",News\nhttps://example.org/news.m3u8\n#EXTINF:-1 group-title="Movies",Movies\nhttps://example.org/movies.m3u8';
+  const { Free, values } = freeWithResponses({ [validated('us')]: list }, validated('us'));
+  values.set('countryCode', 'us');
+  await Free.load(false, () => {});
+  values.set('genreFilter.us', JSON.stringify(['news']));
+  assert.deepEqual(Array.from(Free.shown, ch => ch.name), ['News']);
+  values.set('genreFilter.us', JSON.stringify(['sports']));
+  assert.equal(Free.shown.length, 0);
+  values.set('genreFilter.us', '[]');
+  assert.equal(Free.shown.length, 2);
+});

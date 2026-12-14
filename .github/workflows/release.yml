@@ -58,6 +58,8 @@ jobs:
           pnpm build:app
           node scripts/prepare-ipinfo-token.mjs
           pnpm exec electron-builder --mac --arm64 --publish never
+      - name: Run regression tests
+        run: node --test
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

@@ -8,6 +8,7 @@ GO TV source code is licensed under the root [MIT license](../LICENSE). That lic
 | [JioTV Go](https://github.com/JioTV-Go/jiotv_go) | Local Jio TV service, version 3.22.0 | [CC BY 4.0](jiotv-go-CC-BY-4.0.txt); unmodified official binary downloaded and SHA-256 verified during packaging |
 | [Castlabs Electron ECS](https://github.com/castlabs/electron-releases) and [Electron](https://www.electronjs.org/) | Desktop runtime and protected playback support | MIT and bundled runtime notices |
 | [hls.js](https://github.com/video-dev/hls.js) | Free TV HLS playback | [Apache 2.0](https://github.com/video-dev/hls.js/blob/master/LICENSE); license copied into app as `HLSJS-LICENSE.txt` |
+| [Shaka Player](https://github.com/shaka-project/shaka-player) | Go TV DASH playback, loaded on demand | [Apache 2.0](https://github.com/shaka-project/shaka-player/blob/main/LICENSE); license copied into app as `SHAKA-LICENSE.txt` |
 | [flag-icons](https://github.com/lipis/flag-icons) | Country flags | [MIT](https://github.com/lipis/flag-icons/blob/main/LICENSE); license copied into app as `FLAG-ICONS-LICENSE.txt` |
 | [saxes](https://github.com/lddubeau/saxes) | XMLTV parsing | ISC |
 | [esbuild](https://github.com/evanw/esbuild), [TypeScript](https://github.com/microsoft/TypeScript), [electron-builder](https://github.com/electron-userland/electron-builder) | Build tools | MIT, Apache 2.0, MIT respectively |

@@ -1,3 +1,4 @@
+import { JioPlaybackHealth } from '../jio-playback-health'
 import { glassNotifications, glassPlayerMenu, glassAction, glassPiPAction, glassPlaybackBar, glassVolume } from './glass'
 import { Catalog, Epg } from '../catalog'
 import { clear, h, icon } from '../dom'
@@ -7,7 +8,7 @@ import { Store } from '../store'
 import type { Channel, Program } from '../types'
 import { App, type Name, type Screen } from './app'
 import { fmtTime, langName, liveBadge, logoBox, progressBar } from './widgets'
-import { JioTVGoProvider, checkJioPremiumEntitlement } from '../providers/jiotv-go'
+import { checkJioPremiumEntitlement } from '../providers/jiotv-go'
 import { Free } from '../free'
 import { FreeFallback } from '../free-fallback'
 import type { JioPlayerState } from '../../../shared/contracts'
@@ -19,7 +20,9 @@ interface Params { id: string; list?: 'jio' | 'free' | 'hd' | 'favs'; chs?: Chan
 export function playerScreen(p: Params): Screen {
   const movablePlayerView = new URLSearchParams(location.search).has('playerView')
   const want = p.id
-  let channels: Channel[] = p.chs && p.chs.length ? p.chs : p.list === 'favs' ? Catalog.favourites() : (want[0] === 'f' ? Catalog.freeChannels() : Catalog.playableChannels()).filter((c) => p.list !== 'hd' || c.hd)
+  const channels: Channel[] = (p.chs && p.chs.length ? p.chs : p.list === 'favs' ? Catalog.favourites() : (want[0] === 'f' ? Catalog.freeChannels() : Catalog.playableChannels()).filter((c) => p.list !== 'hd' || c.hd)).slice()
+  // Stream fallbacks may replace a slot, but history belongs to the channel the user chose.
+  const selectedChannelIds = channels.map(channel => channel.id)
   let index = channels.findIndex((c) => c.id === want)
   const leave = () => App.go(p.from ? p.from.name : 'home', p.from ? p.from.params : undefined)
   if (index < 0) { setTimeout(leave, 0); return { el: h('div', { class: 'screen player' }) } }
@@ -31,10 +34,13 @@ export function playerScreen(p: Params): Screen {
   let gen = 0, retries = 0, lastId = '', program: Program | null = null, upcoming: Program | null = null
   let hideTimer = 0, tickTimer = 0, aspect = 0, embeddedPlayer = false
   let jioFailureTimer = 0, jioPlaying = false
+  let jioStateTimer = 0, jioStatePending = false
+  const jioHealth = new JioPlaybackHealth()
   let frameLoadHandler: (() => void) | null = null
   let freeFailureTimer = 0, activeFreeBackup = false, pendingFallbackNotice = ''
   let freeBackupStarting = false
   const attemptedFreeBackups = new Set<string>()
+  const attemptedJioHls = new Set<string>()
   const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['contain', 'Full']]
   let aspectFullscreen = false
   let fullscreenGeneration = 0
@@ -141,7 +147,7 @@ export function playerScreen(p: Params): Screen {
       h('div', { class: 'player-notice-symbol', 'aria-hidden': 'true' }, icon(symbol, 36)),
       title, message, h('div', { class: 'player-notice-actions' }, ...actions))
   const errTitle = h('h2', { id: 'player-error-title' }), errMsg = h('p')
-  const retryControl = glassAction('Try again', () => { hideError(); retries = 0; attemptedFreeBackups.clear(); void tune(index) }, { primary: true })
+  const retryControl = glassAction('Try again', () => { hideError(); retries = 0; attemptedFreeBackups.clear(); attemptedJioHls.clear(); void tune(index) }, { primary: true })
   const retryB = retryControl.button
   const errCard = h('section', { class: 'player-error hide', role: 'status', 'aria-labelledby': 'player-error-title' },
     noticeCard('warning', errTitle, errMsg, [retryControl.el, glassAction('Browse other channels', browse).el]))
@@ -351,8 +357,37 @@ export function playerScreen(p: Params): Screen {
     updateNativeMediaSession()
   }
 
+  function confirmJioPlayback() {
+    const wasPlaying = jioPlaying
+    jioPlaying = true
+    loading.textContent = ''
+    paused = false
+    clearTimeout(jioFailureTimer)
+    updatePiPButton()
+    updateSoundControls()
+    reportPlayback(true)
+    if (!wasPlaying) updateNativeMediaSession(true)
+    announceFallback()
+  }
+
+  async function checkJioPlayback(expected: number): Promise<boolean> {
+    if (expected !== gen || disposed || errorShown || !embeddedPlayer) return false
+    let state: JioPlayerState | null = null
+    try { state = await window.goTvDesktop.getJioPlayerState(channels[index].id) }
+    catch { /* a failed navigation may temporarily leave no media element */ }
+    if (expected !== gen || disposed || errorShown) return false
+    if (jioHealth.stalled(state, Date.now())) {
+      const ch = channels[index]
+      if (!retryJioHls(ch) && !fallbackToFree(ch)) showError('Playback interrupted', 'This stream stopped playing. Try again or choose another channel.')
+      return false
+    }
+    if (state) applyJioState(state)
+    return state?.playing === true
+  }
+
   function applyJioState(state: JioPlayerState) {
     if (errorShown || disposed || !state.ready) return
+    if (state.playing) confirmJioPlayback()
     audControl.setDisabled(state.audios.length === 0)
     volume = state.volume
     muted = state.muted
@@ -429,6 +464,14 @@ export function playerScreen(p: Params): Screen {
     pendingFallbackNotice = ''
   }
 
+  function retryJioHls(ch: Channel): boolean {
+    if (ch.url || attemptedJioHls.has(ch.id) || disposed) return false
+    attemptedJioHls.add(ch.id)
+    clearTimeout(jioFailureTimer)
+    void tune(index)
+    return true
+  }
+
   function fallbackToFree(ch: Channel, reason = 'Jio stream unavailable'): boolean {
     if (ch.url) return false
     const free = Catalog.freeTwinOf(ch.id)
@@ -444,7 +487,7 @@ export function playerScreen(p: Params): Screen {
 
   async function tryAvailableFallback(ch: Channel, expectedGeneration: number): Promise<boolean> {
     if (expectedGeneration !== gen || channels[index].id !== ch.id) return false
-    if (!ch.url) return fallbackToFree(ch)
+    if (!ch.url) return retryJioHls(ch) || fallbackToFree(ch)
     try { return await tryFreeBackup(ch, expectedGeneration) }
     catch { freeBackupStarting = false; return false }
   }
@@ -505,19 +548,16 @@ export function playerScreen(p: Params): Screen {
     }
     if (!volumeRange.matches(':active')) { volume = metrics.volume; muted = metrics.muted; updateSoundControls() }
     if (metrics.state === 'playing') {
-      const wasPlaying = jioPlaying
-      jioPlaying = true
-      updatePiPButton()
-      loading.textContent = ''
-      paused = false; updateSoundControls()
-      if (!wasPlaying) updateNativeMediaSession(true)
-      clearTimeout(jioFailureTimer)
-      announceFallback()
+      confirmJioPlayback()
     } else if (metrics.state === 'paused') {
       paused = true; updateSoundControls()
     } else if (metrics.state === 'error') {
-      clearTimeout(jioFailureTimer)
-      if (!fallbackToFree(ch) && !errorShown) showError('Channel unavailable', 'We couldn’t connect to this channel. Try again or choose another channel.')
+      const expected = gen
+      void checkJioPlayback(expected).then(playing => {
+        if (playing || expected !== gen || disposed || errorShown) return
+        clearTimeout(jioFailureTimer)
+        if (!retryJioHls(ch) && !fallbackToFree(ch)) showError('Channel unavailable', 'We couldn’t connect to this channel. Try again or choose another channel.')
+      })
     }
   })
 
@@ -635,7 +675,7 @@ export function playerScreen(p: Params): Screen {
     const lv = engine.levels()
     if (!lv.length) { setMeta('No quality options on this channel'); reveal(false); return }
     const auto = engine.autoLevel
-    const items = [{ label: 'Auto', sub: 'Adapts to your connection', checked: auto }].concat(lv.map((l) => ({ label: l.height ? l.height + 'p' : (l.bitrate / 1e6).toFixed(1) + ' Mbps', sub: l.height ? (l.bitrate / 1e6).toFixed(1) + ' Mbps' : '', checked: !auto && engine.hls!.currentLevel === l.index })))
+    const items = [{ label: 'Auto', sub: 'Adapts to your connection', checked: auto }].concat(lv.map((l) => ({ label: l.height ? l.height + 'p' : (l.bitrate / 1e6).toFixed(1) + ' Mbps', sub: l.height ? (l.bitrate / 1e6).toFixed(1) + ' Mbps' : '', checked: !auto && engine.fixedLevel === l.index })))
     openPanel('Quality', items, (i) => { engine.setLevel(i === 0 ? -1 : lv[i - 1].index); closePanel(); labels() })
   }
   async function openAudio() {
@@ -675,7 +715,7 @@ export function playerScreen(p: Params): Screen {
     reportPlayback(false)
     qualControl.close(); audControl.close(); audControl.setDisabled(true)
     notifications.dismiss(); pendingFallbackNotice = ''
-    clearTimeout(jioFailureTimer); clearTimeout(freeFailureTimer); clearTimeout(hideTimer)
+    clearTimeout(jioFailureTimer); clearInterval(jioStateTimer); clearTimeout(freeFailureTimer); clearTimeout(hideTimer)
     engine.stop(); jioPlaying = false; paused = true
     jioFrame.src = 'about:blank'; jioFrame.classList.add('hide')
     loading.textContent = ''
@@ -708,6 +748,7 @@ export function playerScreen(p: Params): Screen {
     notifications.dismiss()
     qualControl.close(); audControl.close(); panelOpen = false; el.classList.remove('panel-open')
     audControl.setDisabled(true)
+    jioHealth.reset()
     const tuningGeneration = ++gen
     await exitPiP()
     if (tuningGeneration !== gen || disposed) return
@@ -715,7 +756,7 @@ export function playerScreen(p: Params): Screen {
     index = (i + channels.length) % channels.length
     reportPlayback(false)
     const ch = channels[index]; const g = gen
-    clearTimeout(jioFailureTimer); jioPlaying = false
+    clearTimeout(jioFailureTimer); clearInterval(jioStateTimer); jioPlaying = false
     clearTimeout(freeFailureTimer)
     if (ch.id !== lastId) { retries = 0; activeFreeBackup = false; freeBackupStarting = false; pendingFallbackNotice = ''; aspect = aspect } // new channel: fresh retry budget
     hideError(); lastId = ch.id; program = null; upcoming = null; lastGuideCheck = 0
@@ -738,7 +779,7 @@ export function playerScreen(p: Params): Screen {
       const cached = ready.get(ch.id); ready.delete(ch.id)
       const r = cached && Date.now() - cached.at < 90_000 ? cached : await resolve(ch)
       if (g !== gen || accessDenied || disposed) return
-      program = r.cur; upcoming = r.nxt; Catalog.pushRecent(ch.id)
+      program = r.cur; upcoming = r.nxt; Catalog.pushRecent(selectedChannelIds[index], ch.id)
       updateNativeMediaSession()
       refreshGuide()
       if (r.embedded) {
@@ -769,13 +810,20 @@ export function playerScreen(p: Params): Screen {
           })()
         }
         jioFrame.addEventListener('load', frameLoadHandler)
-        const playerUrl = await JioTVGoProvider.getEmbeddedPlayerUrl(ch, preferredJioAudioLanguages(ch))
+        const playerUrl = await window.goTvDesktop.getPlayerUrl(ch.id, preferredJioAudioLanguages(ch), attemptedJioHls.has(ch.id) ? 'hls' : 'dash')
         if (g !== gen || accessDenied || disposed) return
         jioFrame.src = playerUrl
-        jioFailureTimer = window.setTimeout(() => {
+        jioStateTimer = window.setInterval(() => {
+          if (jioStatePending || g !== gen) return
+          jioStatePending = true
+          void checkJioPlayback(g).finally(() => { jioStatePending = false })
+        }, 2000)
+        jioFailureTimer = window.setTimeout(async () => {
           if (g !== gen || !embeddedPlayer || jioPlaying) return
-          if (!fallbackToFree(ch)) showError('Channel unavailable', 'We couldn’t connect to this channel. Try again in a moment.')
-        }, 60_000)
+          // Recheck the media element before interrupting a stream: metrics can be missed.
+          if (await checkJioPlayback(g) || g !== gen || disposed || errorShown || jioPlaying) return
+          if (!retryJioHls(ch) && !fallbackToFree(ch)) showError('Channel unavailable', 'We couldn’t connect to this channel. Try again in a moment.')
+        }, 30_000)
       } else {
         embeddedPlayer = false
         jioFrame.classList.add('hide')
@@ -821,7 +869,7 @@ export function playerScreen(p: Params): Screen {
     mount() { applyAspect() },
     beforeLeave: async (next) => { if (pipStopping) return; if (next === 'player') await exitPiP(); else await enterPiP(true) },
     keepAlive: () => pipActive,
-    unmount() { disposed = true; gen++; if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none' } if (pipActive) void exitPiP(); window.removeEventListener('message', onJioPiPMessage); removePiPClosedListener(); removePiPReturnListener(); removePiPHoverListener(); window.removeEventListener('blur', onWindowBlur); removeWindowBlurListener(); document.removeEventListener('visibilitychange', onVisibilityChange); window.removeEventListener('pointerleave', onMiniPointerLeave); window.removeEventListener('pointerenter', revealMiniControls); window.removeEventListener('pointermove', revealMiniControls); window.removeEventListener('pointerdown', revealMiniControls); window.removeEventListener('keydown', revealMiniControls); miniControls.removeEventListener('focusin', revealMiniControls); miniControls.removeEventListener('focusout', onMiniFocusOut); if (aspectFullscreen) { aspectFullscreen = false; ++fullscreenGeneration; fullscreenUpdate = fullscreenUpdate.then(() => window.goTvDesktop.setFullscreen(false)).catch(() => {}) } if (frameLoadHandler) jioFrame.removeEventListener('load', frameLoadHandler); engine.stop(); jioFrame.src = 'about:blank'; clear(hud); clearTimeout(hideTimer); clearTimeout(jioFailureTimer); clearTimeout(freeFailureTimer); notifications.dispose(); removePlayerMetricsListener(); clearInterval(tickTimer) },
+    unmount() { disposed = true; gen++; if ('mediaSession' in navigator) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none' } if (pipActive) void exitPiP(); window.removeEventListener('message', onJioPiPMessage); removePiPClosedListener(); removePiPReturnListener(); removePiPHoverListener(); window.removeEventListener('blur', onWindowBlur); removeWindowBlurListener(); document.removeEventListener('visibilitychange', onVisibilityChange); window.removeEventListener('pointerleave', onMiniPointerLeave); window.removeEventListener('pointerenter', revealMiniControls); window.removeEventListener('pointermove', revealMiniControls); window.removeEventListener('pointerdown', revealMiniControls); window.removeEventListener('keydown', revealMiniControls); miniControls.removeEventListener('focusin', revealMiniControls); miniControls.removeEventListener('focusout', onMiniFocusOut); if (aspectFullscreen) { aspectFullscreen = false; ++fullscreenGeneration; fullscreenUpdate = fullscreenUpdate.then(() => window.goTvDesktop.setFullscreen(false)).catch(() => {}) } if (frameLoadHandler) jioFrame.removeEventListener('load', frameLoadHandler); engine.stop(); jioFrame.src = 'about:blank'; clear(hud); clearTimeout(hideTimer); clearTimeout(jioFailureTimer); clearInterval(jioStateTimer); clearTimeout(freeFailureTimer); notifications.dispose(); removePlayerMetricsListener(); clearInterval(tickTimer) },
     onBack() {
       if (panelOpen) { closePanel(); return true }
       if (errorShown) { leave(); return true }

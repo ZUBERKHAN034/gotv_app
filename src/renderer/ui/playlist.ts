@@ -6,7 +6,7 @@ import { clear, h, icon } from '../dom'
 import { focusFirst } from '../nav/focus'
 import { Store } from '../store'
 import { playlistCountryCode, presetOf, presetUrl, type PlaylistSource } from '../playlist-sources'
-import { countryFlag, FALLBACK_COUNTRIES, loadCountries, type CountryOption } from '../countries'
+import { countryFlag, countryName, FALLBACK_COUNTRIES, loadCountries, type CountryOption } from '../countries'
 import { App, type Name, type Screen } from './app'
 import { artBg } from './widgets'
 
@@ -20,6 +20,7 @@ export function playlistScreen(params?: { backCat?: number; returnTo?: Name; sou
   let country = presetOf(url)?.code || Store.countryCode
   let source: PlaylistSource = presetOf(url)?.source || 'validated'
   let busy = false
+  const channelTotals = h('div', { class: 'preference-channel-totals', role: 'status' })
   const status = h('div', { class: 'playlist-status' })
   const say = (m: string, bad: boolean) => { status.textContent = m; status.style.color = bad ? 'var(--amber)' : 'var(--muted)' }
   const searchField = glassTextInput({ type: 'search', placeholder: 'Search countries', 'aria-label': 'Search countries', clearLabel: 'Clear country search' }, () => renderPresets())
@@ -59,6 +60,11 @@ export function playlistScreen(params?: { backCat?: number; returnTo?: Name; sou
   }
 
   function renderPresets() {
+    const currentCatalogue = Free.loadedRequestUrl === Store.playlistUrl && !!Free.loadedUrl
+    const jioCount = Store.jioAvailable && Store.loggedIn ? Catalog.all.length : 0
+    const counts = Store.jioAvailable && Store.loggedIn ? `Jio TV ${jioCount} • Go TV ${Free.channels.length} = ${jioCount + Free.channels.length}` : `${Free.channels.length} channels`
+    channelTotals.hidden = !currentCatalogue
+    channelTotals.textContent = currentCatalogue ? `${countryName(Store.countryCode)} · ${counts}` : ''
     const query = countrySearch.value.trim().toLowerCase()
     const activeCode = country
     const options = ([['All countries', 'all'], ...presets] as CountryOption[]).filter(([name, code]) => !query || name.toLowerCase().includes(query) || code.includes(query))
@@ -69,7 +75,7 @@ export function playlistScreen(params?: { backCat?: number; returnTo?: Name; sou
       const row = h('button', { class: 'country-setup-option' + (selected ? ' selected' : ''), type: 'button', f: true, 'aria-current': selected ? 'true' : undefined, onclick: () => {
         if (busy) return
         country = code; renderPresets(); presetList.scrollTop = 0
-      } }, countryFlag(code), h('span', null, name), selected ? icon('check', 20) : null)
+      } }, countryFlag(code), h('span', { class: 'country-choice-copy' }, name, currentCatalogue && code === Store.countryCode ? h('small', { class: 'country-choice-count' }, counts) : null), selected ? icon('check', 20) : null)
       row.addEventListener('vfocus', () => {
         const top = row.getBoundingClientRect().top - presetList.getBoundingClientRect().top + presetList.scrollTop
         const bottom = top + row.offsetHeight
@@ -96,7 +102,7 @@ export function playlistScreen(params?: { backCat?: number; returnTo?: Name; sou
   }, { primary: true }).el
   const el = params?.modal ? h('div', { class: 'preference-content preference-country' },
     h('p', { class: 'lead' }, 'Choose the country whose channels you want to browse.'),
-    h('div', { class: 'preference-country-search' }, searchField.el, detectAction.el), status, presetList,
+    h('div', { class: 'preference-country-search' }, searchField.el, detectAction.el), status, channelTotals, presetList,
     h('div', { class: 'preference-actions' }, glassAction('Cancel', goBack).el, continueButton)) : h('div', { class: 'screen playlist-screen' },
     h('div', { class: 'bg-art', style: { background: artBg('language') } }), h('div', { class: 'bg-shade' }),
     h('div', { class: 'lleft playlist-editor' },

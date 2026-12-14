@@ -1,5 +1,4 @@
 import { glassAction, glassSegments, glassStartupMenu } from './glass'
-import { Catalog } from '../catalog'
 import { Free } from '../free'
 import { clear, h, icon, brandMark } from '../dom'
 import { focusFirst, setFocus } from '../nav/focus'
@@ -8,7 +7,7 @@ import { VERSION } from '../version'
 import { App, navTabs, startTab, dialog, type Screen } from './app'
 import { presetOf } from '../playlist-sources'
 
-/** Settings: Library, Account, About. Every row does something real. Port of SettingsActivity. */
+/** Settings for startup, Home categories, Go TV sources and app information. */
 /** [selected] is set only for the rows of a one-of-many choice: it shows a tick on the chosen row instead of an arrow. */
 interface Row { label: string; desc?: string; value?: string; kind?: 'action' | 'info' | 'select'; actionIcon?: string; busy?: boolean; destructive?: boolean; options?: Array<[string, string]>; act?: () => void }
 interface Cat { label: string; icon: string; intro: string; rows: () => Row[] }
@@ -31,9 +30,9 @@ export function settingsScreen(p?: { cat?: number; modal?: boolean; onClose?: ()
   }
 
   const cats: Cat[] = [
-    { label: 'General', icon: 'settings', intro: 'Choose your startup page and manage your library.', rows: () => [
+    { label: 'General', icon: 'settings', intro: 'Choose your startup page and arrange Home.', rows: () => [
       { label: 'Open on startup', desc: 'Choose the page shown when the app opens.', value: startTab(), kind: 'select', options: navTabs().map(([label, name]) => [label, name]) },
-      { label: 'Delete recently watched', desc: 'Delete history and remembered audio choices.', actionIcon: 'delete', destructive: true, act: () => dialog('Delete recently watched?', 'Delete your watch history and remembered audio choices? This cannot be undone.', 'Cancel', 'Delete', () => { Catalog.clearRecents(); Store.clearAudioPrefs(); render() }, true) },
+      { label: 'Genre order', desc: 'Choose which genres appear first on Home.', value: Store.genres.length ? 'Custom order' : 'Auto', act: () => App.go('language', { first: false, categories: true }) },
     ] },
     { label: 'Go TV', icon: 'tv', intro: 'Public playlists and programme guides. No account needed.', rows: () => [
       { label: 'Playlist source', desc: 'Choose a playlist provider or use a custom M3U link.', value: playlistName(), act: () => App.go('playlist', { sourceOnly: true }) },
@@ -67,7 +66,7 @@ export function settingsScreen(p?: { cat?: number; modal?: boolean; onClose?: ()
     clear(rowsBox)
     let group: HTMLElement = rowsBox
     c.rows().forEach((r, index) => {
-      const heading = current === 0 ? ({ 0: 'Startup', 1: 'Library' } as Record<number, string>)[index]
+      const heading = current === 0 ? ({ 0: 'Startup', 1: 'Home' } as Record<number, string>)[index]
         : current === 1 ? ({ 0: 'Sources', 1: 'Guides' } as Record<number, string>)[index] : index === 0 ? 'Application' : ''
       if (heading) {
         group = h('div', { class: 'settings-group' })

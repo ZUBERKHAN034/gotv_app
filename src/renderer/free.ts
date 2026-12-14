@@ -1,3 +1,4 @@
+import { matchesGenre } from './genre-filter'
 import { LANGUAGES, type Channel } from './types'
 
 /** Port of Free.kt's parser: iptv-org style M3U -> channels + categories (most populated first). */
@@ -134,7 +135,9 @@ export const Free = {
   catName(lang: number): string { return this.cats[-lang - 1] || 'Free' },
 
   /** Free channels limited to the chosen languages; falls back to all if the language lists are missing or match nothing (custom playlists). */
-  get shown(): Channel[] {
+  get shown(): Channel[] { return this.languageShown.filter(c => matchesGenre(c, Store.genreFilter, this.catName(c.lang))) },
+
+  get languageShown(): Channel[] {
     if (!Store.jioAvailable) {
       const selected = Store.freeLangs
       if (!selected.length || !this.availableLanguages.length) return this.channels

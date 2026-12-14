@@ -5,7 +5,7 @@ import { Store } from '../store'
 import { Free } from '../free'
 import { type Channel } from '../types'
 import { searchGroups } from '../search-groups'
-import { App, makeHeader, menu, type Screen } from './app'
+import { App, dialog, makeHeader, menu, type Screen } from './app'
 import { channelCard, langName, refreshPremiumBadges } from './widgets'
 import { categoryArtwork } from './category-artwork'
 
@@ -26,8 +26,11 @@ export function searchScreen(params: SearchParams = {}): Screen {
   }, () => { pendingScroll = undefined; category = ''; update() })
   const input = field.input
   const recentRow = h('div', { class: 'desktop-search-recents' })
+  const clearRecent = h('button', { class: 'desktop-search-clear', type: 'button', f: true, 'aria-label': 'Clear recent searches',
+    onclick: () => dialog('Clear Searches?', 'Clearing your searches will remove your search history from this device.', 'Cancel', 'Clear',
+      () => { Store.put('queries', ''); update(); input.focus({ preventScroll: true }) }, false, 'blue') }, 'Clear')
   const recentSection = h('div', { class: 'desktop-search-recent-section' },
-    h('div', { class: 'desktop-search-label' }, 'Recent searches'), recentRow)
+    h('div', { class: 'desktop-search-recent-header' }, h('div', { class: 'desktop-search-label' }, 'Recent searches'), clearRecent), recentRow)
   const heading = h('h1', { class: 'desktop-search-heading' }, 'Browse')
   const back = glassAction('Back', () => { pendingScroll = undefined; category = ''; update() }, { icon: 'left', className: 'search-browse-back' }).el
   back.classList.add('search-toolbar-back')

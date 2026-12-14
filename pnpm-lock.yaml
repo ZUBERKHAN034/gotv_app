@@ -217,8 +217,8 @@ importers:
         specifier: 19.2.4
         version: 19.2.4(@types/react@19.2.18)
       electron:
-        specifier: github:castlabs/electron-releases#v45.2.1+wvcus
-        version: https://codeload.github.com/castlabs/electron-releases/tar.gz/ab2120c6a5d49d412bcb2b7e3f9c9c3e74cb0243(supports-color@7.2.0)
+        specifier: github:castlabs/electron-releases#v45.5.0+wvcus
+        version: https://codeload.github.com/castlabs/electron-releases/tar.gz/8e5ec3a25bf03b02c8bb6a67712b7982e9affaca(supports-color@7.2.0)
       electron-builder:
         specifier: 26.0.12
         version: 26.0.12(electron-builder-squirrel-windows@26.0.12)(supports-color@7.2.0)
@@ -228,6 +228,9 @@ importers:
       hls.js:
         specifier: 1.5.17
         version: 1.5.17
+      shaka-player:
+        specifier: 5.3.8
+        version: 5.3.8
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
@@ -1040,9 +1043,9 @@ packages:
     resolution: {integrity: sha512-bO3y10YikuUwUuDUQRM4KfwNkKhnpVO7IPdbsrejwN9/AABJzzTQ4GeHwyzNSrVO+tEH3/Np255a3sVZpZDjvg==}
     engines: {node: '>=8.0.0'}
 
-  electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/ab2120c6a5d49d412bcb2b7e3f9c9c3e74cb0243:
-    resolution: {gitHosted: true, integrity: sha512-DE1clTW3UgwrGn4Sj4c006K6jTwdFklEqIDbneXXS6J6aKx2ceGjta8TU2O2/ViNDvC7O6WJ0av+nT7G5AqJUQ==, tarball: https://codeload.github.com/castlabs/electron-releases/tar.gz/ab2120c6a5d49d412bcb2b7e3f9c9c3e74cb0243}
-    version: 45.2.1+wvcus
+  electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/8e5ec3a25bf03b02c8bb6a67712b7982e9affaca:
+    resolution: {gitHosted: true, integrity: sha512-xazE78HSxlM3wpHuaJcmaVEN0yugD1+QdS02BcQD2Pk4YdA+QChAhtjLhKj6QotI5XTb3DRq1NBEX979qg8+Hw==, tarball: https://codeload.github.com/castlabs/electron-releases/tar.gz/8e5ec3a25bf03b02c8bb6a67712b7982e9affaca}
+    version: 45.5.0+wvcus
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -1766,6 +1769,10 @@ packages:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
+
+  shaka-player@5.3.8:
+    resolution: {integrity: sha512-P+6ypXX+xNJYLEB4JdZuivqnqwxkTqZ4y+LM5UoUr9Yam1t/P9OC0/aMA0o3xWwNFLXbu6Y0NkDbbs/+Tb3I2w==}
+    engines: {node: '>=18'}
 
   shebang-command@2.0.0:
     resolution: {integrity: sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==}
@@ -2835,7 +2842,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/ab2120c6a5d49d412bcb2b7e3f9c9c3e74cb0243(supports-color@7.2.0):
+  electron@https://codeload.github.com/castlabs/electron-releases/tar.gz/8e5ec3a25bf03b02c8bb6a67712b7982e9affaca(supports-color@7.2.0):
     dependencies:
       '@electron-internal/extract-zip': 1.0.10
       '@electron/get': 5.1.0(supports-color@7.2.0)
@@ -3549,6 +3556,8 @@ snapshots:
   semver@5.7.3: {}
 
   semver@7.8.6: {}
+
+  shaka-player@5.3.8: {}
 
   shebang-command@2.0.0:
     dependencies:
