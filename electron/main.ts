@@ -908,6 +908,7 @@ function createWindow(): void {
     titleBarStyle: process.platform === 'darwin' ? 'hidden' : 'default',
     autoHideMenuBar: true,
     fullscreen: process.platform === 'win32',
+    fullscreenable: true,
     x: workArea.x + Math.round((workArea.width - launchWidth) / 2),
     y: workArea.y + Math.round((workArea.height - launchHeight) / 2),
     width: launchWidth,
@@ -1602,7 +1603,9 @@ async function setMainFullScreen(enabled: boolean): Promise<boolean> {
     window.once('closed', finish);
     window.setFullScreen(enabled);
   });
-  return enabled;
+  if (window.isDestroyed()) return false;
+  if (window.isFullScreen() !== enabled) throw new Error('The window could not change fullscreen mode.');
+  return window.isFullScreen();
 }
 ipcMain.handle('desktop:toggle-fullscreen', (event) => {
   if (!trustedMainFrame(event)) throw new Error('Invalid full-screen request');

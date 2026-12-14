@@ -35,7 +35,15 @@ function setup(platform = 'win32') {
 
 test('Windows launches fullscreen while macOS keeps its existing launch mode', () => {
   assert.match(source, /fullscreen: process\.platform === 'win32'/);
+  assert.match(source, /fullscreen: process\.platform === 'win32',\s+fullscreenable: true/);
   assert.match(source, /titleBarStyle: process\.platform === 'darwin' \? 'hidden' : 'default'/);
+});
+
+test('macOS reports a rejected native fullscreen transition instead of claiming success', async () => {
+  const s = setup('darwin');
+  s.window.setFullScreen = () => s.window.emit('enter-full-screen');
+  await assert.rejects(s.invoke('set-fullscreen', true), /could not change fullscreen/);
+  assert.equal(s.full(), false);
 });
 
 test('fullscreen survives player aspect reset and is explicitly restored to windowed mode', async () => {
