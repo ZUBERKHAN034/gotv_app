@@ -440,7 +440,7 @@ export function playerScreen(p: Params): Screen {
   el.addEventListener('pointerdown', (event) => {
     if (panelOpen || errorShown) return
     const target = event.target
-    if (target instanceof Element && target.closest('.btn, .panel, .player-error, input, select, button')) return
+    if (target instanceof Element && target.closest('.btn, .panel, .player-error, .player-subscription, .player-toolbar-slot, .pip-active-screen, input, select, button')) return
     if (hudOn()) {
       suppressPointerRevealUntil = Date.now() + 300
       clearTimeout(hideTimer)
@@ -449,7 +449,7 @@ export function playerScreen(p: Params): Screen {
   })
   el.addEventListener('dblclick', (event) => {
     if (panelOpen || errorShown) return
-    if (event.target instanceof Element && event.target.closest('.btn, .panel, .player-error, input, select, button')) return
+    if (event.target instanceof Element && event.target.closest('.btn, .panel, .player-error, .player-subscription, .player-toolbar-slot, .pip-active-screen, input, select, button')) return
     event.preventDefault()
     toggleAspect()
   })

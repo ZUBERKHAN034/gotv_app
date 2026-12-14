@@ -28,6 +28,9 @@ html.mac-titlebar .window-drag-region{position:fixed;top:0;left:144px;right:0;he
 .screen.player iframe.jio-player{position:absolute;inset:0;width:100%;height:100%;margin:auto;border:0;background:#000;z-index:1;pointer-events:none;transform-origin:center center;transition:transform .25s ease}
 .screen.player .hud.hide{display:block!important;opacity:0;pointer-events:none}
 .screen.player .hud:not(.hide){opacity:1}
+/* Keep video clicks on the same surface when the HUD fades between clicks. */
+.screen.player .hud{pointer-events:none}
+.screen.player .hud:not(.hide) :is(.player-toolbar-slot,.player-back,.player-error,.player-subscription){pointer-events:auto}
 .screen.player .hud{transition:opacity .2s ease}
 .screen.player .hud{--player-control-width:min(420px,32vw)}
 .screen.player .hud .info{width:calc(100vw - var(--edge,96px) * 2 - var(--player-control-width) - 28px);max-width:none}
