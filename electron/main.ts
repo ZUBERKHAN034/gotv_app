@@ -635,6 +635,21 @@ type CdmState = {
 };
 
 let cdmState: CdmState = { ready: false, status: null, error: null };
+let cdmInitialization: Promise<void> = Promise.resolve();
+
+async function waitForCdm(): Promise<void> {
+  if (cdmState.ready) return;
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      cdmInitialization,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('DRM is still starting. Try this channel again shortly.')), 90_000);
+      }),
+    ]);
+    if (!cdmState.ready) throw new Error('DRM could not start. Try this channel again shortly.');
+  } finally { if (timeout) clearTimeout(timeout); }
+}
 let isQuitting = false;
 let recoveryPromise: Promise<void> | null = null;
 let unhealthyChecks = 0;
@@ -1343,7 +1358,7 @@ ipcMain.handle('provider:premium-entitlement', (event, channelId: unknown) => {
   if (!trustedMainFrame(event) || typeof channelId !== 'string') throw new Error('Invalid entitlement request');
   return entitlementChecker.check(channelId);
 });
-ipcMain.handle('provider:player-url', (event, channelId: unknown, preferredAudioLanguages: unknown, mode: unknown = 'dash') => {
+ipcMain.handle('provider:player-url', async (event, channelId: unknown, preferredAudioLanguages: unknown, mode: unknown = 'dash') => {
   if (!trustedMainFrame(event)) {
     throw new Error('Player URL requests are only available to the GO TV window.');
   }
@@ -1353,6 +1368,9 @@ ipcMain.handle('provider:player-url', (event, channelId: unknown, preferredAudio
     : [];
   playerAudioPreferences.set(channelId, Array.from(new Set(languages)));
   if (mode !== 'dash' && mode !== 'hls') throw new Error('Invalid player mode');
+  // The window opens before Widevine finishes initializing. Do not start a
+  // protected stream (or its failure timer) until the component is usable.
+  if (mode === 'dash') await waitForCdm();
   // Both routes use the signed-in Jio service; HLS is tried before public alternatives.
   return mode === 'hls' ? `${SERVICE_ORIGIN}/player/${channelId}?q=auto&af=1` : `${SERVICE_ORIGIN}/mpd/${channelId}`;
 });
@@ -1634,7 +1652,7 @@ app.whenReady().then(() => {
       mainWindow?.webContents.send('cdm-state', cdmState);
     }, 90_000);
     cdmTimeout.unref();
-    void components.whenReady().then(() => {
+    cdmInitialization = components.whenReady().then(() => {
       clearTimeout(cdmTimeout);
       cdmState = { ready: true, status: safeStatus(), error: null };
       mainWindow?.webContents.send('cdm-state', cdmState);

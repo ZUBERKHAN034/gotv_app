@@ -41,6 +41,7 @@ export function playerScreen(p: Params): Screen {
   let freeBackupStarting = false
   const attemptedFreeBackups = new Set<string>()
   const attemptedJioHls = new Set<string>()
+  const attemptedJioDash = new Set<string>()
   const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['contain', 'Full']]
   let aspectFullscreen = false
   let fullscreenGeneration = 0
@@ -147,7 +148,7 @@ export function playerScreen(p: Params): Screen {
       h('div', { class: 'player-notice-symbol', 'aria-hidden': 'true' }, icon(symbol, 36)),
       title, message, h('div', { class: 'player-notice-actions' }, ...actions))
   const errTitle = h('h2', { id: 'player-error-title' }), errMsg = h('p')
-  const retryControl = glassAction('Try again', () => { hideError(); retries = 0; attemptedFreeBackups.clear(); attemptedJioHls.clear(); void tune(index) }, { primary: true })
+  const retryControl = glassAction('Try again', () => { hideError(); retries = 0; attemptedFreeBackups.clear(); attemptedJioHls.clear(); attemptedJioDash.clear(); void tune(index) }, { primary: true })
   const retryB = retryControl.button
   const errCard = h('section', { class: 'player-error hide', role: 'status', 'aria-labelledby': 'player-error-title' },
     noticeCard('warning', errTitle, errMsg, [retryControl.el, glassAction('Browse other channels', browse).el]))
@@ -376,9 +377,14 @@ export function playerScreen(p: Params): Screen {
     try { state = await window.goTvDesktop.getJioPlayerState(channels[index].id) }
     catch { /* a failed navigation may temporarily leave no media element */ }
     if (expected !== gen || disposed || errorShown) return false
+    if (state?.mediaError) {
+      const ch = channels[index]
+      if (!retryJioDash(ch) && !retryJioHls(ch) && !fallbackToFree(ch)) showError('Playback interrupted', 'This stream stopped playing. Try again or choose another channel.')
+      return false
+    }
     if (jioHealth.stalled(state, Date.now())) {
       const ch = channels[index]
-      if (!retryJioHls(ch) && !fallbackToFree(ch)) showError('Playback interrupted', 'This stream stopped playing. Try again or choose another channel.')
+      if (!retryJioDash(ch) && !retryJioHls(ch) && !fallbackToFree(ch)) showError('Playback interrupted', 'This stream stopped playing. Try again or choose another channel.')
       return false
     }
     if (state) applyJioState(state)
@@ -462,6 +468,17 @@ export function playerScreen(p: Params): Screen {
     if (!pendingFallbackNotice || disposed || errorShown) return
     notifications.show('Playing Go TV alternative', pendingFallbackNotice)
     pendingFallbackNotice = ''
+  }
+
+  function retryJioDash(ch: Channel): boolean {
+    if (ch.url || attemptedJioDash.has(ch.id) || attemptedJioHls.has(ch.id) || disposed) return false
+    attemptedJioDash.add(ch.id)
+    clearTimeout(jioFailureTimer)
+    // Ignore late events from the failed frame while opening its replacement.
+    embeddedPlayer = false
+    jioFrame.src = 'about:blank'
+    void tune(index)
+    return true
   }
 
   function retryJioHls(ch: Channel): boolean {
@@ -556,7 +573,7 @@ export function playerScreen(p: Params): Screen {
       void checkJioPlayback(expected).then(playing => {
         if (playing || expected !== gen || disposed || errorShown) return
         clearTimeout(jioFailureTimer)
-        if (!retryJioHls(ch) && !fallbackToFree(ch)) showError('Channel unavailable', 'We couldn’t connect to this channel. Try again or choose another channel.')
+        if (!retryJioDash(ch) && !retryJioHls(ch) && !fallbackToFree(ch)) showError('Channel unavailable', 'We couldn’t connect to this channel. Try again or choose another channel.')
       })
     }
   })
