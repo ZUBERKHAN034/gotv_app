@@ -37,16 +37,15 @@ An open-source live TV player for macOS, Windows, and Linux.
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/v2/guide.webp" width="100%" alt="Programme guide with current and upcoming listings"><br>Programme guide</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/v2/player.webp" width="100%" alt="Live Go TV stream with liquid glass playback controls"><br>Live player</td>
-  </tr>
-  <tr>
     <td width="50%" valign="top"><img src="docs/screenshots/v2/search.webp" width="100%" alt="Search with recent searches and genre artwork"><br>Search</td>
-    <td width="50%" valign="top"><img src="docs/screenshots/v2/favourites.webp" width="100%" alt="Saved channels in Favourites"><br>Favourites</td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/screenshots/v2/picture-in-picture.webp" width="480" alt="Picture-in-picture player with close, pause, and return-to-channel controls"><br>Picture in Picture</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/v2/favourites.webp" width="100%" alt="Saved channels in Favourites"><br>Favourites</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/v2/picture-in-picture.webp" width="100%" alt="Picture-in-picture player with close, pause, and return-to-channel controls"><br>Picture in Picture</td>
   </tr>
 </table>
+
+<p align="center"><img src="docs/screenshots/v2/player.webp" width="900" alt="Live Go TV stream with liquid glass playback controls"><br>Live player</p>
 
 ## Download
 
