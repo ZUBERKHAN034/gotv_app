@@ -110,6 +110,17 @@ export function playerScreen(p: Params): Screen {
   const ptitle = h('div', { class: 'ptitle' }), pmeta = h('span'), tStart = h('span'), tEnd = h('span')
   const bar = progressBar(0)
   const timeRow = h('div', { class: 'ptime' }, tStart, bar, tEnd)
+  const channelButton = (direction: -1 | 1, label: string) => {
+    const graphic = h('span', { html: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${direction < 0 ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'}"/></svg>` })
+    const action = glassAction(label, () => { void tune(index + direction) },
+      { graphic, liveVideo: true, iconOnly: true, className: 'btn round player-channel-button' })
+    action.setDisabled(direction < 0 ? index === 0 : index === channels.length - 1)
+    return action
+  }
+  const previousChannelControl = channelButton(-1, 'Previous channel')
+  const nextChannelControl = channelButton(1, 'Next channel')
+  const channelControls = h('div', { class: 'player-channel-controls', role: 'group', 'aria-label': 'Change channel' },
+    previousChannelControl.el, nextChannelControl.el)
   const ctl = (ic: string, label: string | null, click: () => void) => glassAction(label || '', click, { icon: ic, liveVideo: true, iconOnly: true, className: 'btn player-toolbar-icon' })
   const favControl = ctl('starO', 'Favourite', () => { Catalog.toggleFav(channels[index].id); labels(); bump() })
   const playControl = ctl('pause', 'Pause', () => { void togglePlayback() })
@@ -135,7 +146,7 @@ export function playerScreen(p: Params): Screen {
       h('div', { class: 'ch' }, logoSlot, h('div', null, chName, chNum), star),
       ptitle, h('div', { class: 'pmeta' }, liveBadge(), pmeta),
       h('div', { class: 'tip' }, 'Move the pointer for controls   ·   ▲ ▼ change channel   ·   Back to leave')),
-    controls)
+    controls, channelControls)
 
   // ---- panel + error
   let optionMenu: 'Quality' | 'Audio' = 'Quality'
@@ -614,6 +625,10 @@ export function playerScreen(p: Params): Screen {
     if (!sticky) hideTimer = window.setTimeout(hideHud, HUD_IDLE_MS)
   }
   function hideHud() {
+    if (channelControls.matches(':hover') || channelControls.querySelector(':focus-visible')) {
+      hideTimer = window.setTimeout(hideHud, HUD_IDLE_MS)
+      return
+    }
     if (!errorShown && !panelOpen) {
       hud.classList.add('hide')
       if (focused() && hud.contains(focused())) setFocus(null)
@@ -627,6 +642,8 @@ export function playerScreen(p: Params): Screen {
   }
   function setMeta(s: string) { pmeta.textContent = s }
   function labels() {
+    previousChannelControl.setDisabled(index === 0)
+    nextChannelControl.setDisabled(index === channels.length - 1)
     const ch = channels[index]
     const fav = Catalog.isFav(ch.id)
     favControl.setLabel(fav ? 'Favourited' : 'Favourite')
@@ -762,6 +779,7 @@ export function playerScreen(p: Params): Screen {
 
   // ---- playback
   async function tune(i: number) {
+    if (i < 0 || i >= channels.length) return
     notifications.dismiss()
     qualControl.close(); audControl.close(); panelOpen = false; el.classList.remove('panel-open')
     audControl.setDisabled(true)
@@ -770,7 +788,7 @@ export function playerScreen(p: Params): Screen {
     await exitPiP()
     if (tuningGeneration !== gen || disposed) return
     if (frameLoadHandler) { jioFrame.removeEventListener('load', frameLoadHandler); frameLoadHandler = null }
-    index = (i + channels.length) % channels.length
+    index = i
     reportPlayback(false)
     const ch = channels[index]; const g = gen
     clearTimeout(jioFailureTimer); clearInterval(jioStateTimer); jioPlaying = false
@@ -871,7 +889,8 @@ export function playerScreen(p: Params): Screen {
   }
   /** Warms the next/previous Jio channel so a channel change doesn't wait on two round trips. */
   function prefetch(i: number) {
-    const ch = channels[(i + channels.length) % channels.length]
+    if (i < 0 || i >= channels.length) return
+    const ch = channels[i]
     const hit = ready.get(ch.id)
     if (ch.url || (hit && Date.now() - hit.at < 60_000)) return
     ready.forEach((v, k) => { if (Date.now() - v.at > 90_000) ready.delete(k) })

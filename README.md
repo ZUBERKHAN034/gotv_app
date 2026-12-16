@@ -23,7 +23,7 @@ An open-source live TV player for macOS, Windows, and Linux.
 - Liquid Glass UI, featured programme slideshow, and live previews
 - Search, country, language, and genre filters, plus a Jio TV premium filter
 - Programme guide, favourites, and recently watched channels
-- Picture in Picture, fullscreen, audio, and quality controls
+- Channel up/down buttons, Picture in Picture, fullscreen, audio, and quality controls
 - Sidebar that appears on edge hover, and customizable Home genre order
 
 ## Screenshots
